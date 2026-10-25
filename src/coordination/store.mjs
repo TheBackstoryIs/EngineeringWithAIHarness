@@ -40,7 +40,7 @@ export function createCoordinationStore(dataRoot,options={}){
     fields(handle,['id','resource','intentId','taskId','kind','actorId','machineId','action','generation','epoch','token','expiresAt','status']);
     const row=db.prepare('SELECT * FROM leases WHERE project_id=? AND resource=?').get(project,handle.resource);
     if(!row||row.status!=='active'||row.epoch!==epoch||handle.epoch!==epoch||row.id!==handle.id||row.generation!==handle.generation||row.actor_id!==actor.actorId||row.token_hash!==digest(String(handle.token??''))||row.expires_at<=now())fail('lease-stale');
-    if(kind&&row.kind!==kind)fail('lease-kind-invalid',400);if(['approve-build','approve-manual-qa','ratify-plan','ratify-evidence'].includes(row.action)&&!['approver','owner'].includes(actor.role))fail('approval-role-required',403);return row;
+    if(kind&&row.kind!==kind)fail('lease-kind-invalid',400);if(['approve-build','approve-manual-qa','ratify-plan','ratify-evidence','correct-existing-code'].includes(row.action)&&!['approver','owner'].includes(actor.role))fail('approval-role-required',403);return row;
   }
   function leaseView(row){return {id:row.id,resource:row.resource,intentId:row.intent_id,taskId:row.task_id,kind:row.kind,actorId:row.actor_id,machineId:row.machine_id,action:row.action,generation:row.generation,epoch:row.epoch,expiresAt:row.expires_at,status:row.status};}
   function event(actor,project,action,input,result){db.prepare('INSERT INTO events(project_id,actor_id,action,intent_id,revision,operation_id,created_at,details_json) VALUES(?,?,?,?,?,?,?,?)').run(project,actor.actorId,action,input.intentId??input.record?.id??input.lease?.intentId??null,result.revision??null,input.operationId,new Date(now()).toISOString(),action==='append-event'?JSON.stringify({kind:input.kind,summary:input.summary}):null);}
@@ -69,7 +69,7 @@ export function createCoordinationStore(dataRoot,options={}){
       fields(input,['operationId','intentId','kind','taskId','machineId','action','ttlMs']);const current=read(project,input.intentId);
       id(input.machineId,'machine-id');const kind=input.kind??'intent';if(!['intent','task'].includes(kind))fail('lease-kind-invalid',400);
       if(!mutationActions.has(input.action))fail('mutation-action-invalid',400);
-      if(['approve-build','approve-manual-qa','ratify-plan','ratify-evidence'].includes(input.action)&&!['approver','owner'].includes(actor.role))fail('approval-role-required',403);
+      if(['approve-build','approve-manual-qa','ratify-plan','ratify-evidence','correct-existing-code'].includes(input.action)&&!['approver','owner'].includes(actor.role))fail('approval-role-required',403);
       const taskId=kind==='task'?text(input.taskId,'task-id',100):null;
       if(kind==='task'&&!current.record.taskGraph?.tasks?.some(task=>task.id===taskId))fail('task-unknown',400);
       const resource=kind+':'+current.record.id+(taskId?':'+taskId:'');
@@ -110,6 +110,7 @@ export function createCoordinationStore(dataRoot,options={}){
       const activeTasks=db.prepare("SELECT COUNT(*) AS count FROM leases WHERE project_id=? AND intent_id=? AND kind='task' AND status='active' AND epoch=? AND expires_at>?").get(project,record.id,epoch,now()).count;
       if(activeTasks&&(record.bodyHash!==current.record.bodyHash||digest(record.taskGraph)!==digest(current.record.taskGraph)))fail('active-task-source-change');
       if(activeTasks&&current.record.delivery?.phases?.some(p=>p.id==='build'&&p.status==='running')&&record.delivery?.phases?.some(p=>p.id==='build'&&p.status==='completed'))fail('active-task-completion-blocked');
+      if(activeTasks&&lease.action==='correct-existing-code')fail('active-task-correction-blocked');
       assertApprovalChange(actor,current.record,record);
       assertOperationalTransition(actor,current.record,record,lease.action);
       if(record.bodyHash!==current.record.bodyHash&&lease.action!=='publish-document')fail('document-publication-required');
@@ -138,7 +139,7 @@ export function createCoordinationStore(dataRoot,options={}){
       if(previous?.kind!=='intent')fail('lease-kind-invalid',400);
       if(!previous||previous.id!==input.previousLease.id||previous.token_hash!==digest(String(input.previousLease.token??''))||previous.intent_id!==input.intentId)fail('recovery-capability-invalid',403);
       if(previous.actor_id!==actor.actorId&&actor.role!=='owner')fail('recovery-actor-conflict',403);
-      if(['approve-build','approve-manual-qa','ratify-plan','ratify-evidence'].includes(previous.action)&&!['approver','owner'].includes(actor.role))fail('approval-role-required',403);
+      if(['approve-build','approve-manual-qa','ratify-plan','ratify-evidence','correct-existing-code'].includes(previous.action)&&!['approver','owner'].includes(actor.role))fail('approval-role-required',403);
       const receipt=db.prepare('SELECT result_json FROM operations WHERE project_id=? AND actor_id=? AND operation_id=?').get(project,previous.actor_id,input.originalOperationId);
       if(receipt)return JSON.parse(receipt.result_json);
       if(current.revision!==revision(input.expectedRevision))fail('revision-conflict');

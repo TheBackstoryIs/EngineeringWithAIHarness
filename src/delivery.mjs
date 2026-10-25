@@ -1,3 +1,4 @@
+import { inspectExistingCodeApplicability } from './delivery-applicability.mjs';
 import {refreshSharedIntent} from './coordination/integration.mjs';
 import { randomUUID } from 'node:crypto';
 import {assertProjectChecksFresh} from './runtime/project-checks.mjs';
@@ -7,7 +8,8 @@ import {
   mkdirSync,
   readFileSync,
   rmdirSync,
-  rmSync
+  rmSync,
+  writeFileSync
 } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +18,7 @@ import {codingPolicyDigest,assertCodingPolicyFresh,assertModelPolicy} from './co
 import { updateIntentDeliveryState, validateIntentStateCopies } from './intents.mjs';
 import { loadProjectConfig } from './project.mjs';
 import { readRuntimeIntent } from './runtime/intents.mjs';
-import { withIntentMutation, assertIntentMutation, intentOwnershipError } from './runtime/intent-ownership.mjs';
+import { withIntentMutation, assertIntentMutation, intentOwnershipError, safeIntentMutationPath } from './runtime/intent-ownership.mjs';
 import {
   addActivityEvent,
   finishActiveSession,
@@ -495,6 +497,56 @@ export function readDeliveryState(projectRoot, slug) {
     throw new Error(`Invalid EWAI delivery state for ${slug}`);
   }
   return normaliseDeliveryValidation(paths, state);
+}
+
+function existingCodePreview(projectRoot, slug) {
+  const paths = deliveryPaths(projectRoot, slug);
+  const state = readDeliveryState(projectRoot, slug);
+  return { schema: 'ewai.existing-code-applicability-preview/v1', slug,
+    ...inspectExistingCodeApplicability(paths, state) };
+}
+
+export function previewExistingCodeApplicability(projectRoot, slug) {
+  return existingCodePreview(projectRoot, slug);
+}
+
+export function correctExistingCodeApplicability(projectRoot, slug, input = {}) {
+  if (input.confirmed !== true) throw new Error('Existing-code correction requires explicit confirmation.');
+  for (const [key, limit] of [['approvedBy', 200], ['reason', 2000]]) {
+    if (typeof input[key] !== 'string' || !input[key].trim() || input[key].length > limit
+      || /[\u0000-\u001f\u007f]/.test(input[key])) throw new Error(`Existing-code correction requires a bounded ${key}.`);
+  }
+  if (typeof input.expectedStateDigest !== 'string' || !/^[a-f0-9]{64}$/.test(input.expectedStateDigest)) throw new Error('Existing-code correction requires the current state digest.');
+  return withIntentMutation(projectRoot, slug, {
+    action: 'correct-existing-code', input: { expectedStateDigest: input.expectedStateDigest, approvedBy: input.approvedBy, reason: input.reason }, ownership: input.ownership
+  }, () => {
+    const preview = existingCodePreview(projectRoot, slug);
+    if (preview.stateDigest !== input.expectedStateDigest) throw new Error('Delivery state changed since preview; obtain a current digest.');
+    if (!preview.permitted) throw new Error(`Existing-code correction refused: ${preview.blockers.map(b => b.code).join(', ')}.`);
+    const paths = deliveryPaths(projectRoot, slug), state = readDeliveryState(projectRoot, slug);
+    const reconcile = state.phases.find(phase => phase.id === 'reconcile');
+    reconcile.status = 'pending';
+    reconcile.statusReason = '';
+    reconcile.completedAt = null;
+    state.currentPhase = nextRequiredPhase(state);
+    const receipt = { schema: 'ewai.existing-code-applicability-correction/v1', slug,
+      id: randomUUID(), approvedBy: input.approvedBy.trim(), reason: input.reason.trim(), correctedAt: now(),
+      beforeStateDigest: preview.stateDigest, runIds: [...state.runs], from: 'skipped', to: 'pending', phase: 'reconcile' };
+    const receiptPath = resolve(paths.gatesRoot, 'applicability', receipt.id + '.json');
+    safeIntentMutationPath(paths.projectRoot, receiptPath);
+    mkdirSync(dirname(receiptPath), { recursive: true });
+    safeIntentMutationPath(paths.projectRoot, receiptPath);
+    const content = JSON.stringify(receipt, null, 2) + '\n';
+    writeFileSync(receiptPath, content, { flag: 'wx', mode: 0o600 });
+    const relativePath = relative(paths.projectRoot, receiptPath).replaceAll('\\', '/');
+    state.applicabilityCorrections = [...(state.applicabilityCorrections ?? []), { path: relativePath, sha256: sha256(content) }];
+    try { persistTransition(paths, state); }
+    catch (error) {
+      if (!error.rollbackError) rmSync(receiptPath, { force: true });
+      throw error;
+    }
+    return { state, receiptPath: relativePath };
+  });
 }
 
 export function beginDelivery(projectRoot, slug, options = {}) {
