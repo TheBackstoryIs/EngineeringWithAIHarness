@@ -1,4 +1,11 @@
 import test from 'node:test';
+import { spawn, spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import * as deliveryRecovery from '../src/delivery.mjs';
+import * as recoveryOwnership from '../src/runtime/intent-ownership.mjs';
+import { saveConnection } from '../src/coordination/config.mjs';
+import { symlinkSync, linkSync } from 'node:fs';
+import { readIntentMutationSnapshot } from '../src/runtime/autonomy-operations.mjs';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -200,7 +207,7 @@ function seedCanonicalArtefacts(root, slug, phase) {
   }
 }
 
-function passPhase(root, slug, phase) {
+function passPhase(root, slug, phase, complete = true) {
   seedCanonicalArtefacts(root, slug, phase);
   const template = phaseGateTemplate(root, slug, phase);
   const requiredGates = template.required_gates.map((gate) => {
@@ -229,7 +236,7 @@ function passPhase(root, slug, phase) {
     requiredGates
   });
   const evidencePath = requiredGates[0].outputPath;
-  completeDeliveryPhase(root, slug, phase, { artefactPath: evidencePath });
+  if (complete) completeDeliveryPhase(root, slug, phase, { artefactPath: evidencePath });
   return evidencePath;
 }
 
@@ -1256,4 +1263,214 @@ test('requires UI Design to select and register a runnable project-local prototy
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+
+// These fixtures execute the real native transitions. Only the exact original
+// receipt open (or post-persist lifecycle tail) is interrupted in a real child.
+function persistedPlanFixture(t) {
+  const root = realpathSync(mkdtempSync(resolve(tmpdir(), 'ewai-persisted-plan-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  initProject(root, { name: 'TestProject' });
+  const slug = 'recover-plan';
+  const intent = createIntent(root, { domain: 'product', slug });
+  promoteIntent(root, intent.path);
+  beginDelivery(root, slug, { tool: 'codex', existingCode: true });
+  passPhase(root, slug, 'intent');
+  startDeliveryPhase(root, slug, 'reconcile'); passPhase(root, slug, 'reconcile');
+  startDeliveryPhase(root, slug, 'plan'); passPhase(root, slug, 'plan', false);
+  const operationId = randomUUID();
+  return { root, slug, operationId, operationRoot: resolve(root, 'SPECS/3.Evidence/autonomy/operations', operationId) };
+}
+
+function interruptedPlanScript(fixture, mode = 'receipt') {
+  return `import fs from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
+import {DatabaseSync} from 'node:sqlite';
+import {withIntentMutation} from ${JSON.stringify(new URL('../src/runtime/intent-ownership.mjs', import.meta.url).href)};
+import {completeDeliveryPhase} from ${JSON.stringify(new URL('../src/delivery.mjs', import.meta.url).href)};
+const f=${JSON.stringify(fixture)}, mode=${JSON.stringify(mode)}, original=fs.openSync;
+fs.openSync=function(path,...args){
+ const name=String(path), receipt=name===f.operationRoot+'/receipts/1.json';
+ if(receipt && mode!=='complete'){
+  if(mode==='live'){fs.writeFileSync(f.root+'/child-ready','ready');while(!fs.existsSync(f.root+'/child-release'))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20);process.exit(75);}
+  throw Object.assign(new Error('controlled receipt-open fault'),{code:'EIO'});
+ }
+ return original.call(this,path,...args);
+};syncBuiltinESMExports();
+const prepare=DatabaseSync.prototype.prepare;
+DatabaseSync.prototype.prepare=function(sql,...args){
+ if(mode==='tail' && String(sql).includes('FROM lifecycle_events')){
+  const state=JSON.parse(fs.readFileSync(f.root+'/SPECS/6.Build/'+f.slug+'/delivery-state.json'));
+  if(state.phases.find(p=>p.id==='plan').status==='completed')process.exit(74);
+ }
+ return prepare.call(this,sql,...args);
+};
+try{withIntentMutation(f.root,f.slug,{id:f.operationId,action:'complete-phase',phase:'plan'},()=>{if(mode==='before')throw Object.assign(new Error('controlled pre-persist fault'),{code:'EIO'});completeDeliveryPhase(f.root,f.slug,'plan');if(mode==='async')return Promise.resolve();});process.exitCode=mode==='complete'?0:76;}
+catch(error){if(mode==='async'&&error.code==='intent-mutation-must-be-synchronous'){process.exitCode=77;}else{if(error.code!=='EIO')throw error;if(mode==='live-outcome'){fs.writeFileSync(f.root+'/child-ready','ready');while(!fs.existsSync(f.root+'/child-release'))Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20);}process.exitCode=73;}}`;
+}
+function interruptPlan(f, mode) {
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', interruptedPlanScript(f, mode)], { encoding: 'utf8', timeout: 30000 });
+  assert.equal(result.error, undefined, result.error?.message);
+  assert.equal(result.status, mode === 'tail' ? 74 : mode === 'async' ? 77 : mode === 'complete' ? 0 : 73, result.stderr);
+  assert.equal(readDeliveryState(f.root, f.slug).phases.find(p => p.id === 'plan').status, mode === 'before' ? 'running' : 'completed');
+  assert.equal(existsSync(resolve(f.operationRoot, 'receipts/1.json')), mode === 'complete');
+}
+function recoveryInput(f, preview) {
+  return { operationId: f.operationId, confirmed: true, expectedAttemptDigest: preview.attemptDigest,
+    expectedCanonicalDigest: preview.canonicalDigest, reviewedBy: 'Test maintainer', reason: 'Acknowledge verified persisted Plan without replay.' };
+}
+function requireRecoveryApi() {
+  assert.equal(typeof deliveryRecovery.previewPersistedPlanOperationRecovery, 'function', 'guarded persisted Plan preview API must exist');
+  assert.equal(typeof deliveryRecovery.recoverPersistedPlanOperation, 'function', 'guarded persisted Plan recovery API must exist');
+}
+
+test('acknowledges a real persisted Plan interruption without replay', t => {
+  const f = persistedPlanFixture(t); interruptPlan(f, 'receipt');
+  assert.throws(() => startDeliveryPhase(f.root, f.slug, 'pattern-validation'), { code: 'autonomy-recovery-required' });
+  const before = readIntentMutationSnapshot(f.root, f.slug);
+  const attemptBytes = readFileSync(resolve(f.operationRoot, 'attempts/1.json'));
+  const outcomeBytes = readFileSync(resolve(f.operationRoot, 'outcomes/1.json'));
+  requireRecoveryApi();
+  const preview = deliveryRecovery.previewPersistedPlanOperationRecovery(f.root, f.slug, f.operationId);
+  assert.equal(preview.eligible, true); assert.equal(preview.canonicalDigest, before.digest);
+  assert.equal(readIntentMutationSnapshot(f.root, f.slug).digest, before.digest, 'preview is read-only');
+  const input = recoveryInput(f, preview);
+  const result = deliveryRecovery.recoverPersistedPlanOperation(f.root, f.slug, input);
+  assert.equal(result.resolution.decision, 'acknowledged-persisted-phase-state-no-replay');
+  assert.equal(result.resolution.sideEffectStatus, 'not-replayed-unverified');
+  assert.equal(readIntentMutationSnapshot(f.root, f.slug).digest, before.digest);
+  assert.deepEqual(readFileSync(resolve(f.operationRoot, 'attempts/1.json')), attemptBytes);
+  assert.deepEqual(readFileSync(resolve(f.operationRoot, 'outcomes/1.json')), outcomeBytes);
+  assert.equal(existsSync(resolve(f.operationRoot, 'receipts/1.json')), false);
+  const resolution = readFileSync(resolve(f.operationRoot, 'local-resolution.json'));
+  assert.deepEqual(deliveryRecovery.recoverPersistedPlanOperation(f.root, f.slug, input).resolution, result.resolution);
+  assert.deepEqual(readFileSync(resolve(f.operationRoot, 'local-resolution.json')), resolution);
+  startDeliveryPhase(f.root, f.slug, 'pattern-validation');
+  assert.equal(readDeliveryState(f.root, f.slug).phases.find(p => p.id === 'pattern-validation').status, 'running');
+});
+
+test('never replays the interrupted Plan lifecycle tail', t => {
+  const f = persistedPlanFixture(t); interruptPlan(f, 'tail'); requireRecoveryApi();
+  const before = readIntentMutationSnapshot(f.root, f.slug).digest;
+  const workspaceBefore = JSON.stringify(readLifecycleHookWorkspace(f.root));
+  const preview = deliveryRecovery.previewPersistedPlanOperationRecovery(f.root, f.slug, f.operationId);
+  const result = deliveryRecovery.recoverPersistedPlanOperation(f.root, f.slug, recoveryInput(f, preview));
+  assert.equal(result.resolution.sideEffectStatus, 'not-replayed-unverified');
+  assert.equal(JSON.stringify(readLifecycleHookWorkspace(f.root)), workspaceBefore);
+  assert.equal(readIntentMutationSnapshot(f.root, f.slug).digest, before);
+  assert.equal(existsSync(resolve(f.operationRoot, 'outcomes/1.json')), false, 'process exited before an outcome could be written');
+  assert.equal(existsSync(resolve(f.operationRoot, 'receipts/1.json')), false);
+  startDeliveryPhase(f.root, f.slug, 'pattern-validation');
+});
+
+test('refuses live and uncertain persisted Plan owners', async t => {
+  for (const mode of ['live', 'live-outcome']) {
+    const f = persistedPlanFixture(t);
+    const child = spawn(process.execPath, ['--input-type=module', '-e', interruptedPlanScript(f, mode)], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = ''; child.stderr.on('data', bytes => { stderr += bytes; });
+    const exit = new Promise(done => child.once('exit', (code, signal) => done({ code, signal })));
+    t.after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });
+    for (let i = 0; i < 500 && !existsSync(resolve(f.root, 'child-ready')) && child.exitCode === null; i++) await new Promise(done => setTimeout(done, 20));
+    assert.equal(existsSync(resolve(f.root, 'child-ready')), true, stderr);
+    try {
+      requireRecoveryApi(); const before = readIntentMutationSnapshot(f.root, f.slug).digest;
+      if (mode === 'live-outcome') assert.equal(JSON.parse(readFileSync(resolve(f.operationRoot, 'outcomes/1.json'))).executionStopped, true);
+      assert.throws(() => deliveryRecovery.previewPersistedPlanOperationRecovery(f.root, f.slug, f.operationId), { code: 'local-recovery-owner-not-stopped' });
+      assert.equal(readIntentMutationSnapshot(f.root, f.slug).digest, before);
+      assert.equal(existsSync(resolve(f.operationRoot, 'local-resolution.json')), false);
+    } finally { writeFileSync(resolve(f.root, 'child-release'), 'release'); await exit; }
+  }
+  const unknown = persistedPlanFixture(t); interruptPlan(unknown, 'async');
+  assert.equal(JSON.parse(readFileSync(resolve(unknown.operationRoot, 'outcomes/1.json'))).executionStopped, false);
+  assert.throws(() => deliveryRecovery.previewPersistedPlanOperationRecovery(unknown.root, unknown.slug, unknown.operationId), { code: 'local-recovery-execution-unverified' });
+  const stopped = persistedPlanFixture(t); interruptPlan(stopped, 'receipt');
+  const kill = process.kill;
+  try {
+    process.kill = () => { throw Object.assign(new Error('Controlled uncertain process query'), { code: 'EPERM' }); };
+    assert.throws(() => deliveryRecovery.previewPersistedPlanOperationRecovery(stopped.root, stopped.slug, stopped.operationId), { code: 'local-recovery-owner-not-stopped' });
+  } finally { process.kill = kill; }
+});
+
+test('refuses stale and corrupt persisted Plan recovery evidence', t => {
+  const f = persistedPlanFixture(t); interruptPlan(f, 'receipt'); requireRecoveryApi();
+  const preview = deliveryRecovery.previewPersistedPlanOperationRecovery(f.root, f.slug, f.operationId);
+  const input = recoveryInput(f, preview);
+  for (const patch of [{confirmed:false},{reviewedBy:''},{reason:''},{expectedAttemptDigest:'sha256:'+'0'.repeat(64)},{expectedCanonicalDigest:'sha256:'+'0'.repeat(64)}]) {
+    assert.throws(() => deliveryRecovery.recoverPersistedPlanOperation(f.root, f.slug, {...input,...patch}));
+    assert.equal(existsSync(resolve(f.operationRoot, 'local-resolution.json')), false);
+  }
+  const path = resolve(f.root, `SPECS/6.Build/${f.slug}/gates/plan/gate-ledger.json`), original = readFileSync(path);
+  writeFileSync(path, '{}');
+  assert.throws(() => deliveryRecovery.previewPersistedPlanOperationRecovery(f.root, f.slug, f.operationId));
+  assert.throws(() => deliveryRecovery.recoverPersistedPlanOperation(f.root, f.slug, input));
+  assert.equal(existsSync(resolve(f.operationRoot, 'local-resolution.json')), false);
+  writeFileSync(path, original);
+  const report = resolve(f.root, `SPECS/6.Build/${f.slug}/additional-source.md`); writeFileSync(report, 'concurrent evidence');
+  assert.throws(() => deliveryRecovery.recoverPersistedPlanOperation(f.root, f.slug, input), {code:'local-recovery-canonical-changed'});
+  const changed = deliveryRecovery.previewPersistedPlanOperationRecovery(f.root, f.slug, f.operationId);
+  assert.equal(changed.outcomeSnapshotMismatch, true);
+  assert.equal(changed.sideEffectStatus,'not-replayed-unverified');
+  const attemptPath=resolve(f.operationRoot,'attempts/1.json'), attempt=readFileSync(attemptPath), alias=resolve(f.root,'attempt-alias');
+  linkSync(attemptPath,alias);
+  assert.throws(()=>deliveryRecovery.previewPersistedPlanOperationRecovery(f.root,f.slug,f.operationId));rmSync(alias);
+  rmSync(attemptPath);symlinkSync(alias,attemptPath);writeFileSync(alias,attempt);
+  assert.throws(()=>deliveryRecovery.previewPersistedPlanOperationRecovery(f.root,f.slug,f.operationId));rmSync(attemptPath);rmSync(alias);writeFileSync(attemptPath,attempt);
+  const originalOutcome=readFileSync(resolve(f.operationRoot,'outcomes/1.json'));
+  writeFileSync(resolve(f.operationRoot,'outcomes/1.json'),'{}');assert.throws(()=>deliveryRecovery.previewPersistedPlanOperationRecovery(f.root,f.slug,f.operationId));writeFileSync(resolve(f.operationRoot,'outcomes/1.json'),originalOutcome);
+  const statePath=resolve(f.root,`SPECS/6.Build/${f.slug}/delivery-state.json`),state=readFileSync(statePath), invalid=JSON.parse(state);invalid.currentPhase='build';writeFileSync(statePath,JSON.stringify(invalid));
+  assert.throws(()=>deliveryRecovery.previewPersistedPlanOperationRecovery(f.root,f.slug,f.operationId));writeFileSync(statePath,state);
+  const other=createIntent(f.root,{domain:'product',slug:'other-recovery'});
+  assert.throws(()=>deliveryRecovery.previewPersistedPlanOperationRecovery(f.root,'other-recovery',f.operationId),{code:'local-recovery-operation-ineligible'});
+  const before=persistedPlanFixture(t);interruptPlan(before,'before');
+  assert.throws(()=>deliveryRecovery.previewPersistedPlanOperationRecovery(before.root,before.slug,before.operationId),{code:'local-recovery-plan-not-persisted'});
+  const completed=persistedPlanFixture(t);interruptPlan(completed,'complete');
+  assert.throws(()=>deliveryRecovery.previewPersistedPlanOperationRecovery(completed.root,completed.slug,completed.operationId),{code:'local-recovery-receipt-present'});
+  const wrong=persistedPlanFixture(t),wrongId=randomUUID();assert.throws(()=>recoveryOwnership.withIntentMutation(wrong.root,wrong.slug,{id:wrongId,action:'start-phase',phase:'plan'},()=>{throw new Error('controlled wrong-action callback');}));
+  assert.throws(()=>deliveryRecovery.previewPersistedPlanOperationRecovery(wrong.root,wrong.slug,wrongId),{code:'local-recovery-operation-ineligible'});
+  const already=persistedPlanFixture(t);interruptPlan(already,'complete');
+  already.operationId=randomUUID();already.operationRoot=resolve(already.root,'SPECS/3.Evidence/autonomy/operations',already.operationId);
+  const failed=spawnSync(process.execPath,['--input-type=module','-e',interruptedPlanScript(already,'before')],{encoding:'utf8',timeout:30000});
+  assert.equal(failed.status,73,failed.stderr);
+  assert.throws(()=>deliveryRecovery.previewPersistedPlanOperationRecovery(already.root,already.slug,already.operationId),{code:'local-recovery-plan-not-persisted'},'a later failed attempt cannot inherit previously completed Plan proof');
+  saveConnection(f.root,{schema:'ewai.coordination-connection/v1',mode:'shared',endpoint:'http://127.0.0.1:1/',projectId:'test-project',machineId:'test-machine',tokenEnv:'EWAI_TEST_TOKEN',identity:'test-server'});
+  assert.throws(()=>deliveryRecovery.previewPersistedPlanOperationRecovery(f.root,f.slug,f.operationId),{code:'local-recovery-standalone-only'});
+});
+
+test('preserves exact recovery idempotency and other unresolved guards', t => {
+  const f = persistedPlanFixture(t); interruptPlan(f, 'receipt'); requireRecoveryApi();
+  const preview = deliveryRecovery.previewPersistedPlanOperationRecovery(f.root, f.slug, f.operationId), input = recoveryInput(f, preview);
+  const foreign=persistedPlanFixture(t),tokenEnv='EWAI_RECOVERY_ROUTING_'+randomUUID().replaceAll('-','').toUpperCase();
+  assert.equal(process.env[tokenEnv],undefined);
+  saveConnection(foreign.root,{schema:'ewai.coordination-connection/v1',mode:'shared',endpoint:'http://127.0.0.1:1/',projectId:'foreign-project',machineId:'foreign-machine',tokenEnv,identity:'foreign-server'});
+  recoveryOwnership.withPersistedPlanOperationRecovery(f.root,f.slug,input,()=>{
+    assert.throws(()=>startDeliveryPhase(foreign.root,foreign.slug,'pattern-validation'),{code:'intent-recovery-context-conflict'},'recovery context must fail before foreign shared token/network routing');
+    assert.throws(()=>startDeliveryPhase(f.root,f.slug,'pattern-validation'),{code:'intent-recovery-context-conflict'});
+    assert.throws(()=>recoveryOwnership.assertIntentMutation(f.root,f.slug),{code:'intent-recovery-context-conflict'});
+  });
+  const result = deliveryRecovery.recoverPersistedPlanOperation(f.root, f.slug, input);
+  recoveryOwnership.withIntentMutation(f.root,f.slug,{action:'prepare-phase',phase:'pattern-validation'},()=>{
+    assert.throws(()=>deliveryRecovery.recoverPersistedPlanOperation(f.root,f.slug,input),{code:'intent-recovery-context-conflict'},'idempotency must not inherit an active mutation/grant context');
+  });
+  assert.throws(() => deliveryRecovery.recoverPersistedPlanOperation(f.root, f.slug, {...input,reason:'Different acknowledgement'}), {code:'local-recovery-conflict'});
+  const kill=process.kill;
+  try {process.kill=()=>{throw new Error('Historical exact acknowledgement must not re-establish old process liveness');};
+    assert.deepEqual(deliveryRecovery.recoverPersistedPlanOperation(f.root,f.slug,input).resolution,result.resolution);
+  } finally {process.kill=kill;}
+  const original = readFileSync(resolve(f.operationRoot,'local-resolution.json'));
+  startDeliveryPhase(f.root,f.slug,'pattern-validation');
+  assert.deepEqual(deliveryRecovery.recoverPersistedPlanOperation(f.root, f.slug, input).resolution,result.resolution,'exact historical acknowledgement remains idempotent after ordinary progress');
+  assert.deepEqual(readFileSync(resolve(f.operationRoot,'local-resolution.json')),original);
+  assert.throws(()=>recoveryOwnership.withIntentMutation(f.root,f.slug,{id:randomUUID(),action:'prepare-phase',phase:'pattern-validation'},()=>{writeFileSync(resolve(f.root,`SPECS/6.Build/${f.slug}/unfinished-evidence.md`),'partial');throw new Error('controlled unfinished second operation');}));
+  assert.throws(()=>startDeliveryPhase(f.root,f.slug,'test-plan'),{code:'autonomy-recovery-required'});
+  const gate=resolve(f.root,`SPECS/6.Build/${f.slug}/gates/plan/gate-ledger.json`); writeFileSync(gate,'{}');
+  assert.throws(()=>continueDelivery(f.root,f.slug),/changed after completion|deterministic gate/);
+});
+
+test('preserves retained delivery and operation behaviour', t => {
+  const f = persistedPlanFixture(t);
+  requireRecoveryApi();
+  assert.throws(() => deliveryRecovery.previewPersistedPlanOperationRecovery(f.root,f.slug,f.operationId), {code:'local-recovery-attempt-missing'});
+  assert.equal(readDeliveryState(f.root,f.slug).phases.find(p=>p.id==='plan').status,'running');
+  assert.equal(existsSync(resolve(f.operationRoot,'local-resolution.json')),false);
 });

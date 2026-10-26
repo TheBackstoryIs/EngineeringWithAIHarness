@@ -1,3 +1,4 @@
+import { inspectPersistedPlanOperation, appendPersistedPlanOperationResolution } from './runtime/autonomy-operations.mjs';
 import { inspectExistingCodeApplicability } from './delivery-applicability.mjs';
 import {refreshSharedIntent} from './coordination/integration.mjs';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +19,7 @@ import {codingPolicyDigest,assertCodingPolicyFresh,assertModelPolicy} from './co
 import { updateIntentDeliveryState, validateIntentStateCopies } from './intents.mjs';
 import { loadProjectConfig } from './project.mjs';
 import { readRuntimeIntent } from './runtime/intents.mjs';
-import { withIntentMutation, assertIntentMutation, intentOwnershipError, safeIntentMutationPath } from './runtime/intent-ownership.mjs';
+import { withIntentMutation, assertIntentMutation, intentOwnershipError, assertPersistedPlanRecoveryCaller, withPersistedPlanOperationRecovery, safeIntentMutationPath } from './runtime/intent-ownership.mjs';
 import {
   addActivityEvent,
   finishActiveSession,
@@ -1566,4 +1567,58 @@ function recordOwnedManualQaApproval(projectRoot, slug, input) {
     details: approval.evidencePath
   });
   return { ...approval, releaseReadiness };
+}
+
+
+function persistedPlanProof(projectRoot, slug, operationId) {
+  const inspected = inspectPersistedPlanOperation(projectRoot, slug, operationId), paths = deliveryPaths(projectRoot, slug);
+  // Read directly rather than the compatibility-normalising delivery reader:
+  // preview cannot migrate state, hydrate a shared mirror or write gate reports.
+  const state = JSON.parse(readFileSync(safeIntentMutationPath(paths.projectRoot, paths.statePath), 'utf8'));
+  const phase = state.phases?.find(item => item.id === 'plan');
+  if (state.schema !== 'ewai.delivery-state/v1' || state.slug !== slug || state.intent?.id !== inspected.attempt.intentId
+    || phase?.status !== 'completed' || !Number.isFinite(Date.parse(phase.completedAt))
+    || !Number.isFinite(Date.parse(inspected.attempt.startedAt)) || Date.parse(phase.completedAt) < Date.parse(inspected.attempt.startedAt)
+    || inspected.attempt.predecessor?.coreDigest === inspected.current.coreDigest
+    || phase.gatePath !== relative(paths.projectRoot, resolve(paths.gatesRoot, 'plan/gate-ledger.json')).replaceAll('\\', '/')
+    || !/^[a-f0-9]{64}$/.test(phase.gateSha256 ?? '')) intentOwnershipError('local-recovery-plan-not-persisted');
+  assertIntentCopiesConsistent(paths, state);
+  // This validator is explicitly read-only; readPassingGate writes a report.
+  assertCompletedEvidenceFresh(paths, state);
+  assertProjectChecksFresh(paths.projectRoot, slug, 'plan');
+  if (inspected.current.digest !== inspectPersistedPlanOperation(projectRoot, slug, operationId).current.digest) intentOwnershipError('local-recovery-canonical-changed');
+  return { inspected, proof: { phase: 'plan', status: 'completed', completedAt: phase.completedAt,
+    gatePath: phase.gatePath, gateSha256: phase.gateSha256 } };
+}
+
+export function previewPersistedPlanOperationRecovery(projectRoot, slug, operationId) {
+  const { inspected, proof } = persistedPlanProof(projectRoot, slug, operationId);
+  return { schema: 'ewai.persisted-plan-operation-recovery-preview/v1', eligible: true, operationId,
+    intentId: inspected.attempt.intentId, attemptDigest: inspected.attempt.digest, canonicalDigest: inspected.current.digest,
+    outcomeSnapshotMismatch: inspected.outcome ? inspected.outcome.resultDigest !== inspected.current.digest : null,
+    planProof: proof, sideEffectStatus: 'not-replayed-unverified', alreadyResolved: Boolean(inspected.resolution) };
+}
+
+export function recoverPersistedPlanOperation(projectRoot, slug, input = {}) {
+  assertPersistedPlanRecoveryCaller(projectRoot);
+  const allowed = new Set(['operationId', 'confirmed', 'expectedAttemptDigest', 'expectedCanonicalDigest', 'reviewedBy', 'reason']);
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !allowed.has(key)) || input.confirmed !== true) intentOwnershipError('local-recovery-confirmation-required', 422);
+  for (const [key, maximum] of [['reviewedBy', 200], ['reason', 2000]]) {
+    if (typeof input[key] !== 'string' || !input[key].trim() || input[key].length > maximum || /[\u0000-\u001f\u007f]/.test(input[key])) intentOwnershipError('local-recovery-review-required', 422);
+  }
+  for (const key of ['expectedAttemptDigest', 'expectedCanonicalDigest']) if (!/^sha256:[a-f0-9]{64}$/.test(input[key] ?? '')) intentOwnershipError('local-recovery-digest-required', 422);
+  const inspected = inspectPersistedPlanOperation(projectRoot, slug, input.operationId);
+  if (inspected.resolution) {
+    const record = inspected.resolution;
+    if (record.expectedAttemptDigest !== input.expectedAttemptDigest || record.canonicalDigest !== input.expectedCanonicalDigest
+      || record.reviewedBy !== input.reviewedBy || record.reason !== input.reason) intentOwnershipError('local-recovery-conflict');
+    return { status: 'acknowledged', replayed: false, idempotent: true, resolution: record };
+  }
+  return withPersistedPlanOperationRecovery(projectRoot, slug, input, () => {
+    const { inspected: current, proof } = persistedPlanProof(projectRoot, slug, input.operationId);
+    if (current.attempt.digest !== input.expectedAttemptDigest) intentOwnershipError('local-recovery-attempt-changed');
+    if (current.current.digest !== input.expectedCanonicalDigest) intentOwnershipError('local-recovery-canonical-changed');
+    const resolution = appendPersistedPlanOperationResolution(projectRoot, slug, input.operationId, input, proof);
+    return { status: 'acknowledged', replayed: false, idempotent: false, resolution };
+  });
 }

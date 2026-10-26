@@ -1,9 +1,9 @@
 import {centralRequest} from '../coordination/client.mjs';
 import {readConnection} from '../coordination/config.mjs';
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readdirSync, lstatSync, openSync, closeSync, fstatSync, readFileSync, writeFileSync, mkdirSync, fsyncSync, constants } from 'node:fs';
+import { existsSync, readdirSync, lstatSync, openSync, closeSync, fstatSync, readFileSync, writeFileSync, mkdirSync, fsyncSync, linkSync, unlinkSync, constants } from 'node:fs';
 import { resolve, relative, dirname } from 'node:path';
-import { intentMutationPaths, safeIntentMutationPath, resolveIntentMutationReference, recoverStoppedIntentOwnership, assertIntentMutation } from './intent-ownership.mjs';
+import { intentMutationPaths, safeIntentMutationPath, resolveIntentMutationReference, recoverStoppedIntentOwnership, assertIntentMutation, assertIntentOperationRecovery } from './intent-ownership.mjs';
 
 const idPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
@@ -204,6 +204,7 @@ export function assertNoUnresolvedIntentOperation(root, intentId, operationId) {
     // Only allowlisted checker reports are harmless diagnostic changes. Runs,
     // gate ledgers and all other durable evidence retain recovery ownership.
     if (!attempt.tracked && outcome?.executionStopped === true && outcome.diagnosticOnly === true) continue;
+    if (!readConnection(root)?.mode && localPlanResolution(paths, attempt, outcome)) continue;
     const resolutionPath=resolve(paths.operationRoot,'shared-resolution.json');
     if(existsSync(resolutionPath)){
       const resolution=readRecord(paths,resolutionPath),connection=readConnection(root);
@@ -268,4 +269,85 @@ export function failAutonomyOperation(root, attempt, { executionStopped = true }
     diagnosticOnly,
     resultDigest: result.digest, finishedAt: new Date().toISOString(),
   });
+}
+
+
+function localPlanResolution(paths, attempt, outcome) {
+  const path = safeIntentMutationPath(paths.projectRoot, resolve(paths.operationRoot, 'local-resolution.json'));
+  if (!existsSync(path)) return null;
+  const record = readRecord(paths, path);
+  if (record.schema !== 'ewai.local-operation-resolution/v1'
+    || record.operationId !== attempt.operationId || record.operationDigest !== attempt.digest
+    || record.intentId !== attempt.intentId || record.projectIdentity !== attempt.projectIdentity
+    || record.action !== 'complete-phase' || record.phase !== 'plan'
+    || attempt.action !== record.action || attempt.phase !== record.phase
+    || record.outcomeDigest !== (outcome?.digest ?? null)
+    || JSON.stringify(record.originalOwner) !== JSON.stringify(attempt.owner)
+    || record.decision !== 'acknowledged-persisted-phase-state-no-replay'
+    || record.sideEffectStatus !== 'not-replayed-unverified'
+    || !digestPattern.test(record.canonicalDigest ?? '')
+    || !digestPattern.test(record.expectedAttemptDigest ?? '') || record.expectedAttemptDigest !== attempt.digest
+    || typeof record.reviewedBy !== 'string' || !record.reviewedBy.trim()
+    || typeof record.reason !== 'string' || !record.reason.trim()
+    || record.planProof?.phase !== 'plan' || record.planProof?.status !== 'completed'
+    || !/^[a-f0-9]{64}$/.test(record.planProof?.gateSha256 ?? '')
+    || typeof record.planProof?.completedAt !== 'string' || !Number.isFinite(Date.parse(record.planProof.completedAt))
+    || typeof record.planProof?.gatePath !== 'string' || !record.planProof.gatePath.endsWith('/gates/plan/gate-ledger.json')) {
+    fail('local-recovery-resolution-invalid', 422);
+  }
+  return record;
+}
+
+// This is deliberately stricter than ordinary retry reconciliation: a stopped
+// outcome flag cannot establish that an original process has actually exited.
+export function inspectPersistedPlanOperation(root, reference, operationId) {
+  if (readConnection(root)?.mode) fail('local-recovery-standalone-only');
+  const paths = operationPaths(root, operationId), intentId = resolveIntentMutationReference(root, reference);
+  const attempt = readAttempts(paths, operationId).at(-1);
+  if (!attempt) fail('local-recovery-attempt-missing', 422);
+  if (attempt.intentId !== intentId || attempt.action !== 'complete-phase' || attempt.phase !== 'plan'
+    || attempt.provider !== null || attempt.grantDigest !== null) fail('local-recovery-operation-ineligible');
+  if (existsSync(safeIntentMutationPath(paths.projectRoot, resolve(paths.operationRoot, 'receipts', `${attempt.attempt}.json`)))) fail('local-recovery-receipt-present');
+  const outcomePath = safeIntentMutationPath(paths.projectRoot, resolve(paths.operationRoot, 'outcomes', `${attempt.attempt}.json`));
+  const outcome = existsSync(outcomePath) ? readRecord(paths, outcomePath) : null;
+  if (outcome && (outcome.schema !== 'ewai.autonomy-operation-outcome/v1' || outcome.operationId !== operationId
+    || outcome.operationDigest !== attempt.digest || !digestPattern.test(outcome.resultDigest ?? ''))) fail('autonomy-operation-evidence-invalid', 422);
+  if (outcome && outcome.executionStopped !== true) fail('local-recovery-execution-unverified');
+  const resolution = localPlanResolution(paths, attempt, outcome);
+  // A valid immutable acknowledgement is historical. Repeating its exact input
+  // neither creates a new recovery decision nor establishes present liveness
+  // of a PID which may since have been reused.
+  if (!resolution) {
+    try { process.kill(attempt.owner.pid, 0); fail('local-recovery-owner-not-stopped'); }
+    catch (error) { if (error.code !== 'ESRCH') fail('local-recovery-owner-not-stopped'); }
+  }
+  return { attempt, outcome, resolution, current: readIntentMutationSnapshot(root, intentId) };
+}
+
+export function appendPersistedPlanOperationResolution(root, reference, operationId, input, planProof) {
+  const inspected = inspectPersistedPlanOperation(root, reference, operationId);
+  const { attempt, outcome, current } = inspected, paths = operationPaths(root, operationId);
+  assertIntentOperationRecovery(root, attempt.intentId, operationId, attempt.digest);
+  if (attempt.digest !== input.expectedAttemptDigest) fail('local-recovery-attempt-changed');
+  if (current.digest !== input.expectedCanonicalDigest) fail('local-recovery-canonical-changed');
+  const body = { schema: 'ewai.local-operation-resolution/v1', operationId, operationDigest: attempt.digest,
+    expectedAttemptDigest: input.expectedAttemptDigest, intentId: attempt.intentId, projectIdentity: attempt.projectIdentity,
+    action: 'complete-phase', phase: 'plan', originalOwner: attempt.owner, outcomeDigest: outcome?.digest ?? null,
+    canonicalDigest: current.digest, planProof, reviewedBy: input.reviewedBy, reason: input.reason,
+    decision: 'acknowledged-persisted-phase-state-no-replay', sideEffectStatus: 'not-replayed-unverified', resolvedAt: new Date().toISOString() };
+  const path = safeIntentMutationPath(paths.projectRoot, resolve(paths.operationRoot, 'local-resolution.json'));
+  const temporary = safeIntentMutationPath(paths.projectRoot, `${path}.${randomUUID()}.tmp`);
+  try {
+    const record = writeRecord(paths, temporary, body);
+    assertIntentOperationRecovery(root, attempt.intentId, operationId, attempt.digest);
+    if (readIntentMutationSnapshot(root, attempt.intentId).digest !== current.digest) fail('local-recovery-canonical-changed');
+    // Exclusive publication: never replace an existing acknowledgement. The
+    // temporary hard link is removed in finally before readers see one link.
+    linkSync(temporary, path);
+    return record;
+  } finally {
+    if (existsSync(temporary)) unlinkSync(temporary);
+    const directory = openSync(paths.operationRoot, constants.O_RDONLY);
+    try { fsyncSync(directory); } finally { closeSync(directory); }
+  }
 }
