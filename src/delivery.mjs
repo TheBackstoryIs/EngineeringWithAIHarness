@@ -1,5 +1,5 @@
 import { inspectPersistedPlanOperation, appendPersistedPlanOperationResolution } from './runtime/autonomy-operations.mjs';
-import { inspectExistingCodeApplicability } from './delivery-applicability.mjs';
+import { inspectExistingCodeApplicability, inspectUiApplicability } from './delivery-applicability.mjs';
 import {refreshSharedIntent} from './coordination/integration.mjs';
 import { randomUUID } from 'node:crypto';
 import {assertProjectChecksFresh} from './runtime/project-checks.mjs';
@@ -546,6 +546,44 @@ export function correctExistingCodeApplicability(projectRoot, slug, input = {}) 
       if (!error.rollbackError) rmSync(receiptPath, { force: true });
       throw error;
     }
+    return { state, receiptPath: relativePath };
+  });
+}
+
+export function previewUiApplicability(projectRoot, slug) {
+  const paths = deliveryPaths(projectRoot, slug), state = readDeliveryState(projectRoot, slug);
+  return { schema: 'ewai.ui-applicability-preview/v1', slug, ...inspectUiApplicability(paths, state) };
+}
+
+export function correctUiApplicability(projectRoot, slug, input = {}) {
+  if (input.confirmed !== true) throw new Error('UI applicability correction requires explicit confirmation.');
+  for (const [key, limit] of [['approvedBy', 200], ['reason', 2000]]) {
+    if (typeof input[key] !== 'string' || !input[key].trim() || input[key].length > limit
+      || /[\u0000-\u001f\u007f]/.test(input[key])) throw new Error(`UI applicability correction requires a bounded ${key}.`);
+  }
+  if (typeof input.expectedStateDigest !== 'string' || !/^[a-f0-9]{64}$/.test(input.expectedStateDigest)) throw new Error('UI applicability correction requires the current state digest.');
+  return withIntentMutation(projectRoot, slug, {
+    action: 'correct-ui-applicability', input: { expectedStateDigest: input.expectedStateDigest, approvedBy: input.approvedBy, reason: input.reason }, ownership: input.ownership
+  }, () => {
+    const preview = previewUiApplicability(projectRoot, slug);
+    if (preview.stateDigest !== input.expectedStateDigest) throw new Error('Delivery state changed since preview; obtain a current digest.');
+    if (!preview.permitted) throw new Error(`UI applicability correction refused: ${preview.blockers.map(b => b.code).join(', ')}.`);
+    const paths = deliveryPaths(projectRoot, slug), state = readDeliveryState(projectRoot, slug);
+    const ui = state.adjuncts.find(phase => phase.id === 'ui-design');
+    ui.status = 'pending'; ui.statusReason = ''; ui.completedAt = null;
+    state.currentPhase = nextRequiredPhase(state);
+    const receipt = { schema: 'ewai.ui-applicability-correction/v1', slug, id: randomUUID(),
+      approvedBy: input.approvedBy.trim(), reason: input.reason.trim(), correctedAt: now(),
+      beforeStateDigest: preview.stateDigest, runIds: [...state.runs], from: 'skipped', to: 'pending', phase: 'ui-design' };
+    const receiptPath = resolve(paths.gatesRoot, 'applicability', receipt.id + '.json');
+    safeIntentMutationPath(paths.projectRoot, receiptPath); mkdirSync(dirname(receiptPath), { recursive: true });
+    safeIntentMutationPath(paths.projectRoot, receiptPath);
+    const content = JSON.stringify(receipt, null, 2) + '\n';
+    writeFileSync(receiptPath, content, { flag: 'wx', mode: 0o600 });
+    const relativePath = relative(paths.projectRoot, receiptPath).replaceAll('\\', '/');
+    state.applicabilityCorrections = [...(state.applicabilityCorrections ?? []), { path: relativePath, sha256: sha256(content) }];
+    try { persistTransition(paths, state); }
+    catch (error) { if (!error.rollbackError) rmSync(receiptPath, { force: true }); throw error; }
     return { state, receiptPath: relativePath };
   });
 }

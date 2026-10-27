@@ -188,7 +188,7 @@ export function assertIntentMutation(root, reference, database = null) {
   return assertIntentOwnership(paths.projectRoot, active.handle);
 }
 
-const humanActions = new Set(['correct-existing-code', 'approve-build', 'approve-manual-qa', 'ratify-plan', 'ratify-evidence']);
+const humanActions = new Set(['correct-existing-code', 'correct-ui-applicability', 'approve-build', 'approve-manual-qa', 'ratify-plan', 'ratify-evidence']);
 const preparablePhases = new Set(['intent', 'reconcile', 'plan', 'pattern-validation', 'test-plan']);
 function assertMutationAuthority(paths, intentId, operation, nested = null) {
   if (nested?.grantDigest && nested.grantDigest !== operation.grantDigest) intentOwnershipError('autonomy-grant-context-mismatch', 403);

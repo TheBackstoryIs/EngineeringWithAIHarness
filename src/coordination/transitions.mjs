@@ -1,17 +1,18 @@
-import {assessExistingCodeApplicability} from '../delivery-applicability.mjs';
+import {assessExistingCodeApplicability,assessUiApplicability} from '../delivery-applicability.mjs';
 import {nextRequiredPhase,canonicalDeliveryPhaseIds,mandatoryDeliveryPhaseIds,phaseSequence} from '../delivery.mjs';
 import {phaseGateIds} from '../delivery-gates.mjs';
 import {digest,fail} from './contract.mjs';
 const successful=new Set(['completed','skipped','not-supported']);
-const human=new Set(['approve-build','approve-manual-qa','ratify-plan','ratify-evidence','correct-existing-code']);
+const human=new Set(['approve-build','approve-manual-qa','ratify-plan','ratify-evidence','correct-existing-code','correct-ui-applicability']);
 const phaseActions=new Set(['begin-harness','start-phase','complete-phase','prepare-phase','afk-build','resume-shelf',...human]);
 const sequence=state=>phaseSequence({...state,phases:state?.phases??[],adjuncts:state?.adjuncts??[],humanGates:state?.humanGates??[]});
 const tracks=state=>sequence(state).filter(phase=>phase.id!=='manual-qa');
 export function assertOperationalTransition(actor,before,after,action){
   const old=before.delivery,next=after.delivery;
-  if(action==='correct-existing-code'){
+  if(action==='correct-existing-code'||action==='correct-ui-applicability'){
+    const ui=action==='correct-ui-applicability';
     if(!['approver','owner'].includes(actor.role))fail('approval-role-required',403);
-    if(!assessExistingCodeApplicability(old).permitted||!next)fail('applicability-correction-ineligible');
+    if(!(ui?assessUiApplicability:assessExistingCodeApplicability)(old).permitted||!next)fail('applicability-correction-ineligible');
     const prior=old.applicabilityCorrections??[],refs=next.applicabilityCorrections;
     if(!Array.isArray(prior)||!Array.isArray(refs)||refs.length!==prior.length+1
       ||digest(refs.slice(0,-1))!==digest(prior))fail('applicability-audit-invalid');
@@ -23,7 +24,7 @@ export function assertOperationalTransition(actor,before,after,action){
       ||!ref.path.includes(`/6.Build/${after.slug}/gates/applicability/`)
       ||!/^[a-f0-9-]{36}\.json$/.test(ref.path.split('/').at(-1))
       ||ref.path.includes('..')||!/^[a-f0-9]{64}$/.test(ref.sha256??''))fail('applicability-audit-invalid');
-    const expected=structuredClone(old),phase=expected.phases.find(p=>p.id==='reconcile');
+    const expected=structuredClone(old),phase=ui?expected.adjuncts.find(p=>p.id==='ui-design'):expected.phases.find(p=>p.id==='reconcile');
     phase.status='pending';phase.statusReason='';phase.completedAt=null;
     expected.currentPhase=nextRequiredPhase(expected);
     expected.updatedAt=next.updatedAt;expected.applicabilityCorrections=refs;
@@ -71,7 +72,7 @@ export function assertOperationalTransition(actor,before,after,action){
           for(const item of gate.required_gates){
             if(item.status!=='pass'||item.exit_status!==0||!item.evidence_hash||!after.evidence.some(e=>e.sha256===item.evidence_hash&&e.path===`6.Build/${after.slug}/${item.output_path}`))fail('phase-evidence-registration-required');
           }
-        }else if(action==='correct-existing-code'&&phase.id==='reconcile'&&prior.status==='skipped'&&phase.status==='pending'){
+        }else if(((action==='correct-existing-code'&&phase.id==='reconcile')||(action==='correct-ui-applicability'&&phase.id==='ui-design'))&&prior.status==='skipped'&&phase.status==='pending'){
           // Exact whole-state delta was checked above; this is not a general rewind.
         }else if(!(action==='resume-shelf'&&phase.id==='fit-check'&&phase.status==='pending'))fail('phase-transition-invalid');
       }

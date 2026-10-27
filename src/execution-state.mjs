@@ -1,4 +1,4 @@
-import { assessExistingCodeApplicability, inspectExistingCodeApplicability } from './delivery-applicability.mjs';
+import { assessExistingCodeApplicability, inspectExistingCodeApplicability, assessUiApplicability, inspectUiApplicability } from './delivery-applicability.mjs';
 import {refreshSharedIntent} from './coordination/integration.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
@@ -220,7 +220,10 @@ export function deriveExecutionState(projectRoot, intent, options = {}) {
 
   const shape = assessExistingCodeApplicability(state, { blockers, leases: options.leases ?? [] });
   const correction = shape.permitted ? inspectExistingCodeApplicability(paths, state) : shape;
+  const uiShape = assessUiApplicability(state, { blockers, leases: options.leases ?? [] });
+  const uiCorrection = uiShape.permitted ? inspectUiApplicability(paths, state) : uiShape;
   const actions = {
+    correctUiApplicability: action(uiCorrection.permitted, uiCorrection.blockers),
     correctExistingCode: action(correction.permitted, correction.blockers),
     beginHarness: action(!state && valid, state ? [blocker('delivery-already-started', 'The delivery harness has already started.', relative(paths.projectRoot, paths.statePath))] : blockers),
     continueHarness: action(Boolean(state) && valid && !['completed', 'validated-not-for-build'].includes(state?.status), blockers, { nextPhase }),

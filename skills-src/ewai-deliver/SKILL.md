@@ -179,3 +179,19 @@ Use the checkpoint returned by AFK status to present integration/task branches, 
 ### Shared project coordination
 
 When `.ewai-pipeline/coordination.json` is present, inspect `ewai coordination status --project . --json` (or `ewai_coordination_status`) before shared delivery. Keep source files, command execution, Docker and Git local; synchronise authored files through Git. Use canonical EWAI operations so central revisions, role checks and fenced leases apply. Never copy SQLite databases between developers or remove a disconnected marker to enable local authority. On source divergence, reconcile Git before explicitly publishing the reviewed revision. Resolve pending operation journals with `ewai coordination recover`; do not repeat a workflow callback whose commit outcome is unknown. Read `Docs/shared-project-coordination.md` for service setup and recovery.
+
+### Correcting an omitted UI classification
+
+If a normal delivery initially skipped UI Design because interface work was not declared, use
+`ewai delivery correct-ui-applicability SLUG --project PATH` to preview the bounded correction.
+It is available only before Plan or later work starts, with consistent copies/projections,
+fresh completed evidence and no active task lease. A verified earlier existing-code correction
+may remain; its immutable receipt and completed reconciliation are preserved.
+
+Apply only with the owner's explicit confirmation, named approval, reason and the current
+`--expected-state-digest`, using `--yes --approved-by NAME --reason TEXT`. The matching
+`ewai_delivery_correct_ui_applicability` tool follows the same preview-first contract.
+The operation appends a correction receipt and restores only the initial UI obligation.
+It does not reset the run, rewind completed phases, approve UI Design or permit Build.
+Continue through normal UI Design and prototype gates before planning. Never substitute a
+raw status edit, delete/rebegin operation or an autonomous grant for this correction.

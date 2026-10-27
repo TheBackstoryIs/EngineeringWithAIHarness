@@ -116,6 +116,8 @@ import {
   previewCompletedEvidenceAmendment,
   previewExistingCodeApplicability,
   correctExistingCodeApplicability,
+  previewUiApplicability,
+  correctUiApplicability,
   ratifyDeliveryAmendments,
   ratifyCompletedEvidenceAmendment,
   readDeliveryState,
@@ -667,6 +669,7 @@ Commands:
   ewai delivery phase-start SLUG PHASE [--project PATH]
   ewai delivery phase-complete SLUG PHASE [--artefact PATH] [--project PATH]
   ewai delivery ratify-amendments SLUG --yes --approved-by NAME --scope TEXT [--project PATH]
+  ewai delivery correct-ui-applicability SLUG [--yes --approved-by NAME --reason TEXT --expected-state-digest DIGEST] [--project PATH]
   ewai delivery correct-existing-code SLUG [--yes --approved-by NAME --reason TEXT --expected-state-digest DIGEST] [--project PATH]
   ewai delivery evidence-amendment SLUG [--yes --approved-by NAME --reason TEXT --expected-state-digest DIGEST] [--project PATH]
   ewai delivery validation-cycle SLUG PHASE --provider claude|codex|grok|antigravity --outcome pass|issues [--response PATH] [--fix PATH] [--notes TEXT] [--project PATH]
@@ -2293,6 +2296,15 @@ export async function run(args) {
         confirmed: true, approvedBy: option(args, '--approved-by'), reason: option(args, '--reason'),
         expectedStateDigest: option(args, '--expected-state-digest')
       }) : previewExistingCodeApplicability(projectRoot, slug), json);
+      return;
+    }
+
+    if (command === 'delivery' && subcommand === 'correct-ui-applicability') {
+      const projectRoot = selectedProject(args), slug = args[2] ?? '';
+      print(has(args, '--yes') ? correctUiApplicability(projectRoot, slug, {
+        confirmed: true, approvedBy: option(args, '--approved-by'), reason: option(args, '--reason'),
+        expectedStateDigest: option(args, '--expected-state-digest')
+      }) : previewUiApplicability(projectRoot, slug), json);
       return;
     }
 
