@@ -218,8 +218,18 @@ test('a live competing owner prevents correction, and release permits it', t => 
   assert.equal(apply(f, valid).state.phases.find(p => p.id === 'reconcile').status, 'pending');
 });
 
+function snapshotBeforeFileFailure(f) {
+  // Make an unnecessary SQLite rewrite visible even within the same second.
+  const db = openRuntimeDatabase(f.root);
+  try {
+    const result = db.prepare("UPDATE work_items SET updated_at = '2001-01-01 00:00:00' WHERE id = ?").run("platform/" + slug);
+    assert.equal(result.changes, 1);
+  } finally { db.close(); }
+  return snapshot(f);
+}
+
 test('a controlled persistence write failure restores copies and projections and removes its receipt', t => {
-  const f = fixture(t), valid = input(f), before = snapshot(f);
+  const f = fixture(t), valid = input(f), before = snapshotBeforeFileFailure(f);
   const original = fs.renameSync;
   let faultInjected = false;
   fs.renameSync = (from, to) => {
@@ -237,9 +247,7 @@ test('a controlled persistence write failure restores copies and projections and
   assert.deepEqual(after.files, before.files);
   assert.deepEqual(after.phases, before.phases);
   assert.deepEqual(after.leases, before.leases);
-  const values = rows => rows.map(({ updated_at, ...truth }) => truth);
-  assert.deepEqual(values(after.work), values(before.work));
-  assert(Date.parse(after.work[0].updated_at) >= Date.parse(before.work[0].updated_at), 'Native restoration may timestamp its bookkeeping without changing projected truth.');
+  assert.deepEqual(after.work, before.work);
   assert.deepEqual(readdirSync(resolve(f.build, 'gates/applicability')), []);
 });
 
@@ -470,7 +478,7 @@ test('central UI transition rejects every change beyond the initial UI obligatio
 });
 
 test('UI correction rolls back a failed persistence write and preserves the prior immutable receipt', t => {
-  const f = reconciledUiFixture(t), valid = uiInput(f), before = snapshot(f);
+  const f = reconciledUiFixture(t), valid = uiInput(f), before = snapshotBeforeFileFailure(f);
   const original = fs.renameSync; let injected = false;
   fs.renameSync = (from, to) => { if (!injected && to === resolve(f.build, 'tracker.md')) { injected = true; throw new Error('Controlled UI persistence failure'); } return original(from, to); };
   syncBuiltinESMExports();

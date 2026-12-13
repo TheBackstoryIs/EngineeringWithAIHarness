@@ -266,11 +266,13 @@ function transitionSnapshot(paths, state) {
   };
 }
 
-function restoreTransition(paths, snapshot) {
+function restoreTransition(paths, snapshot, projectionStarted) {
   for (const file of snapshot.files) {
     if (file.existed) atomicText(file.path, file.content);
     else rmSync(file.path, { force: true });
   }
+  // Replaying an untouched projection would advance work_items.updated_at.
+  if (!projectionStarted) return;
   const before = snapshot.operational;
   if (!before?.item) return;
   updateWorkItem(paths.projectRoot, before.item.id, {
@@ -300,6 +302,7 @@ function restoreTransition(paths, snapshot) {
 function persistTransition(paths, state) {
   assertIntentMutation(paths.projectRoot, state.intent.id);
   const snapshot = transitionSnapshot(paths, state);
+  let projectionStarted = false;
   try {
     assertIntentMutation(paths.projectRoot, state.intent.id);
     state.updatedAt = now();
@@ -307,6 +310,7 @@ function persistTransition(paths, state) {
     assertIntentMutation(paths.projectRoot, state.intent.id);
     writeDeliveryDocuments(paths, state);
     assertIntentMutation(paths.projectRoot, state.intent.id);
+    projectionStarted = true;
     const item = syncOperationalProjection(paths, state);
     validateIntentStateCopies(paths.projectRoot, copies.markdownPath, {
       status: state.intent.status,
@@ -321,7 +325,7 @@ function persistTransition(paths, state) {
   } catch (error) {
     try {
       assertIntentMutation(paths.projectRoot, state.intent.id);
-      restoreTransition(paths, snapshot);
+      restoreTransition(paths, snapshot, projectionStarted);
     } catch (rollbackError) {
       error.rollbackError = rollbackError.message;
     }
