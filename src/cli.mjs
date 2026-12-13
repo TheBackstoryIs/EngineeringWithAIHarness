@@ -1,3 +1,4 @@
+import {verifyMergeCandidate} from './governance.mjs';
 import { assuranceStatus, runAssuranceCheck } from './assurance.mjs';
 import {coordinationCommand} from './coordination/cli.mjs';
 import {openaiCredentialStatus,configureOpenaiCredentials,checkOpenaiConnection,removeOpenaiCredentials,safeOpenaiCredentialError} from './openai-credentials.mjs';
@@ -661,6 +662,7 @@ Commands:
   ewai intent create SLUG [--domain DOMAIN] [--title TITLE] [--persona REF:ROLE:DEPTH] [--delivery-shape FILE]
   ewai intent map-create FILE --yes [--approved-by NAME] [--project PATH]
   ewai intent audit-state [--project PATH]
+  ewai verify-merge --candidate SHA --require NAME --result NAME:SHA:OUTCOME [--json]
   ewai assurance status SLUG [--project PATH] [--json]
   ewai assurance run SLUG CHECK --yes [--project PATH] [--json]
   ewai delivery begin SLUG [--project PATH] [--tool HOST] [--ideate] [--existing-code] [--ui] [--mode normal|shelf|resume]
@@ -901,7 +903,7 @@ export async function run(args) {
   const subcommand = args[1];
 
   try {
-    if (!command || command === 'help' || has(args, '--help')) {
+    if (!command || command === 'help' || (command !== 'verify-merge' && has(args, '--help'))) {
       print(usage());
       return;
     }
@@ -2215,6 +2217,21 @@ export async function run(args) {
       return;
     }
 
+    if (command === 'verify-merge') {
+      const values = {candidate:[],require:[],result:[]};
+      for (let i=1;i<args.length;i++) {
+        if (args[i] === '--json') continue;
+        const key = args[i].slice(2);
+        if (!args[i].startsWith('--') || !Object.hasOwn(values,key) || !args[i+1] || args[i+1].startsWith('--'))
+          throw new Error('Invalid merge verification argument.');
+        values[key].push(args[++i]);
+      }
+      if (values.candidate.length !== 1) throw new Error('Supply exactly one candidate revision.');
+      const report = verifyMergeCandidate({candidate:values.candidate[0],required:values.require,results:values.result});
+      print(report,json);
+      if (!report.passed) process.exitCode = 1;
+      return;
+    }
     if (command === 'assurance') {
       if (!['run', 'status'].includes(subcommand)) throw new Error('Expected assurance status or run.');
       const run = subcommand === 'run';

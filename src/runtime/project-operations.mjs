@@ -1,3 +1,4 @@
+import {assertBuildScope} from '../governance.mjs';
 import {existsSync, mkdirSync, openSync, closeSync, writeFileSync, fsyncSync, renameSync, unlinkSync, lstatSync, constants} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {dirname, relative, resolve} from 'node:path';
@@ -50,6 +51,7 @@ export function assertTaskAuthority(ctx,current,input,{writing=true}={}) {
   const approval=readJson(ctx.root,resolve(current.deliveryRoot,'gates/build/build-approval.json'));
   if (approval.schema !== 'ewai.build-approval/v1' || approval.slug !== input.slug || approval.decision !== 'approved'
     || approval.approvedBy !== current.state.approvals.build.approvedBy || approval.approvedAt !== current.state.approvals.build.approvedAt) fail('build-approval-required');
+  assertBuildScope(ctx.root,input.slug,current.state,approval);
   assertCompletedEvidenceFresh(deliveryPaths(ctx.root,input.slug),current.state);
   const graph=readJson(ctx.root,resolve(current.deliveryRoot,'task-graph.json')),task=graph.tasks?.find(item=>item.id===input.taskId);
   if (!task || task.repo !== input.repository) fail('task-scope-conflict');
