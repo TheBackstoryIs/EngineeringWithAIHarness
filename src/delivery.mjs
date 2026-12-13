@@ -1,3 +1,5 @@
+import { captureAssurance, assertAssurance } from './assurance.mjs';
+import { requestHash } from './runtime/project-operation-files.mjs';
 import { inspectPersistedPlanOperation, appendPersistedPlanOperationResolution } from './runtime/autonomy-operations.mjs';
 import { inspectExistingCodeApplicability, inspectUiApplicability } from './delivery-applicability.mjs';
 import {refreshSharedIntent} from './coordination/integration.mjs';
@@ -640,7 +642,9 @@ function beginOwnedDelivery(projectRoot, slug, options) {
     completedAt: null,
     summary: 'Delivery initialized through the EWAI fourteen-stage harness.'
   };
+  const assurance = captureAssurance(config, [...phases, ...adjuncts]);
   const state = {
+    assurance,
     schema: 'ewai.delivery-state/v1',
     contract: deliveryContract.schema,
     slug,
@@ -673,7 +677,7 @@ function beginOwnedDelivery(projectRoot, slug, options) {
       evidencePath: null
     }],
     approvals: { build: null },
-    artefactContracts: { prototype: 'ewai.prototype-manifest/v3' },
+    artefactContracts: { assurance: requestHash(assurance), prototype: 'ewai.prototype-manifest/v3' },
     runs: [run.id],
     blockedReason: ''
   };
@@ -941,6 +945,7 @@ function completeOwnedDeliveryPhase(projectRoot, slug, phaseId, options) {
   }
   assertIntentCopiesConsistent(paths, state);
   const phaseProviders = phase.validation?.providers ?? state.providers;
+  assertAssurance(paths.projectRoot, { ...state, currentPhase: phaseId });
   assertProjectChecksFresh(paths.projectRoot, slug, phaseId);
   if (phase.validation) assertExternalValidationComplete(phase);
   validatePhaseArtefacts(

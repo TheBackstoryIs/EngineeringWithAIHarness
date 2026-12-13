@@ -863,6 +863,37 @@ async function loadKnowledge(query = state.query) {
   renderKnowledge();
 }
 
+function renderAssurance(report) {
+  if (!report?.checks?.length) return '';
+  const { checks, legacy, blocked } = report;
+  const current = checks.filter(check => check.status === 'passed').length;
+  const next = checks.find(check => check.status !== 'passed');
+  const labels = {passed:'Passed', missing:'Missing', stale:'Stale', unverified:'Unverified',
+    inconclusive:'Inconclusive', running:'Unfinished', failed:'Failed'};
+  const title = legacy ? 'You can resume under the original rules'
+    : !blocked ? 'All required local checks passed'
+    : next.status === 'missing' ? 'Run ' + next.name + ' to continue'
+    : ['stale','failed'].includes(next.status) && next.source !== 'Project policy'
+      ? 'Run ' + next.name + ' again to continue' : 'Review ' + next.name + ' before continuing';
+  const message = legacy ? 'Earlier results have no local proof under the new rules.'
+    : blocked ? next.reason + (current ? ' You can keep the current results.' : '')
+      : 'These results apply to the current inputs. Other delivery requirements still apply.';
+  const count = legacy ? checks.length + (checks.length === 1 ? ' gap in the record' : ' gaps in the record')
+    : current + ' of ' + checks.length + ' current';
+  return `<section data-assurance class="detail-section full-width">
+    <div class="section-heading"><h3>Delivery checks</h3><span class="eyebrow">${count}</span></div>
+    <div role="status" class="assurance-message ${legacy?'legacy':blocked?'blocked':''}">
+      <strong>${escapeHtml(title)}</strong><p>${escapeHtml(message)}</p>
+    </div>
+    ${checks.map(check => `<details>
+      <summary><span><strong>${escapeHtml(check.name)}</strong>
+      <small>${escapeHtml(check.source)}${check.at ? ' · '+escapeHtml(new Date(check.at).toLocaleString()) : ''}</small></span>
+      <b class="${check.status==='passed'?'current':legacy?'legacy':'blocked'}">${escapeHtml(labels[check.status] || 'Unknown')}</b></summary>
+      <p>${escapeHtml(check.reason)}</p></details>`).join('')}
+    <footer>These checks cover the current phase. Build approval and Manual QA are separate decisions.</footer>
+  </section>`;
+}
+
 function renderOverview(view) {
   const { item, activity } = view;
   const relationships = view.intent?.relationships ?? [];
@@ -898,6 +929,7 @@ function renderOverview(view) {
           <div><dt>Sprint</dt><dd>${item.currentSprint ? 'Active sprint' : 'Backlog'}</dd></div>
         </dl>
       </section>
+      ${renderAssurance(execution?.assurance)}
       <section class="detail-section full-width">
         <div class="section-heading"><div><span class="eyebrow">Evidence-derived options</span><h3>What can happen next</h3></div><b>${execution?.valid ? 'Verified' : 'Blocked'}</b></div>
         <div class="execution-actions">${actions || '<p>No execution contract has been derived.</p>'}</div>

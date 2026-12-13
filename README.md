@@ -8,13 +8,13 @@ Engineering With AI (EWAI) helps you plan, build and review software with an AI 
 
 ## What's new in this version
 
-Version `0.4.0` lets your team work on separate developer machines with one shared record of intents, delivery progress and approvals. Run a central coordination service, connect each developer's EWAI installation, and keep using your usual AI assistant and Git workflow.
+Version `0.5.0-beta.1` helps you answer a question that comes up halfway through a job. You ran the tests yesterday, changed the code this morning and now you’re ready to move on. Which results can you still rely on?
 
-**Pick up where the team left off.** Developers can see the same work and hand it over between machines. EWAI tracks who owns an active piece of work and checks for newer changes before accepting an update. Permission to develop remains separate from permission to approve.
+**See what’s changed.** Open the work item to see which checks still count, which need another run and why. If you’ve changed how a report calculates totals, for example, EWAI can keep the result of an unrelated check on the sign-in page when it can establish that the two are independent.
 
-**Keep development on your machine.** Your code, project documents, Docker services and tests stay local. Git shares the files; the central service coordinates the work. If your local documents differ from the shared record, EWAI asks you to reconcile them before continuing.
+**Know what actually ran.** On new deliveries, your assistant saying a required check passed is no longer enough. EWAI needs a record of the run before the work can move on.
 
-Shared coordination is optional. Existing projects continue to work locally by default. The [team setup and recovery guide](https://github.com/TheBackstoryIs/EngineeringWithAIHarness/blob/main/Docs/shared-project-coordination.md) covers private HTTP/Tailscale connections, access permissions and moving an existing project into shared coordination.
+Already partway through a job? You can pick it up where you left off. EWAI points out gaps in older records without making you start again.
 
 ## Quick start
 
