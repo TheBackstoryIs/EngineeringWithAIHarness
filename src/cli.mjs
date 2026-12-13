@@ -1,3 +1,4 @@
+import { assuranceStatus, runAssuranceCheck } from './assurance.mjs';
 import {coordinationCommand} from './coordination/cli.mjs';
 import {openaiCredentialStatus,configureOpenaiCredentials,checkOpenaiConnection,removeOpenaiCredentials,safeOpenaiCredentialError} from './openai-credentials.mjs';
 import {jevCredentialStatus,configureJevCredentials,checkJevConnection,removeJevCredentials} from './jev-credentials.mjs';
@@ -660,6 +661,8 @@ Commands:
   ewai intent create SLUG [--domain DOMAIN] [--title TITLE] [--persona REF:ROLE:DEPTH] [--delivery-shape FILE]
   ewai intent map-create FILE --yes [--approved-by NAME] [--project PATH]
   ewai intent audit-state [--project PATH]
+  ewai assurance status SLUG [--project PATH] [--json]
+  ewai assurance run SLUG CHECK --yes [--project PATH] [--json]
   ewai delivery begin SLUG [--project PATH] [--tool HOST] [--ideate] [--existing-code] [--ui] [--mode normal|shelf|resume]
   ewai delivery status SLUG [--project PATH]
   ewai delivery continue SLUG [--project PATH]
@@ -2209,6 +2212,17 @@ export async function run(args) {
 
     if (command === 'intent' && subcommand === 'audit-state') {
       print(auditIntentStateCopies(selectedProject(args), { repairMissing: true }), json);
+      return;
+    }
+
+    if (command === 'assurance') {
+      if (!['run', 'status'].includes(subcommand)) throw new Error('Expected assurance status or run.');
+      const run = subcommand === 'run';
+      const report = run
+        ? runAssuranceCheck(selectedProject(args), args[2], args[3], { confirmed: has(args, '--yes') })
+        : assuranceStatus(selectedProject(args), args[2]);
+      print(report, json);
+      if (run && report.status !== 'passed') process.exitCode = 1;
       return;
     }
 

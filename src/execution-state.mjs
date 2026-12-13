@@ -1,3 +1,4 @@
+import { assuranceStatus } from './assurance.mjs';
 import { assessExistingCodeApplicability, inspectExistingCodeApplicability, assessUiApplicability, inspectUiApplicability } from './delivery-applicability.mjs';
 import {refreshSharedIntent} from './coordination/integration.mjs';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -195,6 +196,9 @@ export function deriveExecutionState(projectRoot, intent, options = {}) {
   const taskState = state ? deriveTasks(paths, options.leases ?? []) : { status: 'not-planned', validation: null, tasks: [], available: [], maxParallelTasks: 1 };
   const runningPhase = state ? phaseSequence(state).find((phase) => phase.status === 'running') : null;
   const completeBlockers = [...blockers];
+  const assurance = state && valid ? assuranceStatus(projectRoot, intent.slug, state) : null;
+  if (assurance?.blocked) completeBlockers.push(blocker('assurance-required',
+    'Review the required local checks before completing this phase.'));
   if (runningPhase?.id === 'intent' && !acceptedIntentStatuses.has(String(intent.status).toLowerCase())) {
     completeBlockers.push(blocker('intent-not-ready', 'Intent must be ready or approved before the Intent phase can complete.', intent.id));
   }
@@ -241,6 +245,7 @@ export function deriveExecutionState(projectRoot, intent, options = {}) {
 
   return {
     schema: 'ewai.execution-state/v1',
+    assurance,
     valid,
     intent: { id: intent.id, slug: intent.slug, status: intent.status },
     lifecycle: {

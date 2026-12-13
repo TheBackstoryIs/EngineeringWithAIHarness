@@ -8,7 +8,9 @@ For feature delivery, **`ewai-deliver` coordinates the full fourteen-stage workf
 
 If you want EWAI to act on an approved, exact pool of registered intents, read [governed autonomous intent delivery](autonomous-intent-delivery.md). It starts off, needs a named and bounded grant, and leaves human Build approval and Manual QA separate.
 
-Read [what's new in version 0.4.0](releases/0.4.0.md), [version 0.3.9](releases/0.3.9.md), the [0.3.8 release notes](releases/0.3.8.md), the [0.3.7 release notes](releases/0.3.7.md), the [0.3.6 release notes](releases/0.3.6.md), the [0.3.5 release notes](releases/0.3.5.md), the [0.3.5 beta release notes](releases/0.3.5-beta.1.md), the [stable 0.3.4 release notes](releases/0.3.4.md), or the [earlier Jev and OpenAI Decisions beta notes](releases/0.3.4-beta.6.md).
+See [how to set up delivery checks](engineering-assurance.md).
+
+Read [what's new in version 0.5.0-beta.1](releases/0.5.0-beta.1.md), [version 0.4.0](releases/0.4.0.md), [version 0.3.9](releases/0.3.9.md), the [0.3.8 release notes](releases/0.3.8.md), the [0.3.7 release notes](releases/0.3.7.md), the [0.3.6 release notes](releases/0.3.6.md), the [0.3.5 release notes](releases/0.3.5.md), the [0.3.5 beta release notes](releases/0.3.5-beta.1.md), the [stable 0.3.4 release notes](releases/0.3.4.md), or the [earlier Jev and OpenAI Decisions beta notes](releases/0.3.4-beta.6.md).
 
 ## New to EWAI?
 

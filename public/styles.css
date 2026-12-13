@@ -2826,3 +2826,23 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .jev-provider-label { display: grid; gap: 7px; }
 #jevProvider { width: 100%; min-width: 0; min-height: 44px; box-sizing: border-box; padding: 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); }
 #jevProvider:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+
+[data-assurance] { min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+[data-assurance] .section-heading { flex-wrap: wrap; gap: 6px; }
+.assurance-message { background: var(--green-soft); border-left: 4px solid var(--green); border-radius: 6px; padding: 14px; margin: 14px 0 8px; }
+.assurance-message p { margin: 3px 0 0; }
+[data-assurance] summary { display: flex; align-items: center; cursor: pointer; gap: 10px; padding: 14px 8px; border-radius: 5px; list-style: none; }
+[data-assurance] summary::-webkit-details-marker { display: none; }
+[data-assurance] summary:focus-visible { outline: 3px solid var(--blue); outline-offset: -3px; }
+[data-assurance] summary::after { content: '+'; font-size: 22px; }
+[data-assurance] details[open] summary::after { content: '−'; }
+[data-assurance] summary span { flex: 1; min-width: 0; }
+[data-assurance] small, [data-assurance] footer { display: block; font-size: 13px; color: #52605a; }
+[data-assurance] details + details, [data-assurance] footer { border-top: 1px solid var(--line); }
+[data-assurance] details p { margin: 8px 8px 16px; }
+[data-assurance] footer { padding-top: 14px; }
+[data-assurance] b { border-radius: 6px; padding: 4px 8px; font-size: 12px; color: var(--green); background: var(--green-soft); }
+[data-assurance] .blocked { background: var(--amber-soft); border-color: var(--amber); }
+[data-assurance] b.blocked { color: #824508; }
+[data-assurance] .legacy { background: var(--blue-soft); border-color: var(--blue); }
+[data-assurance] b.legacy { color: #23547f; }
