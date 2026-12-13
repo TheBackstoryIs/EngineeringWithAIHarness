@@ -8,13 +8,13 @@ Engineering With AI (EWAI) helps you plan, build and review software with an AI 
 
 ## What's new in this version
 
-Version `0.5.0-beta.1` helps you answer a question that comes up halfway through a job. You ran the tests yesterday, changed the code this morning and now you’re ready to move on. Which results can you still rely on?
+Version `0.5.0-beta.2` helps when someone else picks up a job or the code changes on its way to being merged.
 
-**See what’s changed.** Open the work item to see which checks still count, which need another run and why. If you’ve changed how a report calculates totals, for example, EWAI can keep the result of an unrelated check on the sign-in page when it can establish that the two are independent.
+**Pick up where a teammate left off.** The work they’ve done stays in place. EWAI checks who’s taking over and whether the job still matches what you approved. If the scope has changed, you get to decide whether to go ahead.
 
-**Know what actually ran.** On new deliveries, your assistant saying a required check passed is no longer enough. EWAI needs a record of the run before the work can move on.
+**Check the version you’re about to merge.** Imagine your tests passed on Monday. On Tuesday another change lands and the two are brought together. You now have a different version of the software. EWAI can check that every required test passed on that version before you merge it.
 
-Already partway through a job? You can pick it up where you left off. EWAI points out gaps in older records without making you start again.
+You can use this with your existing continuous integration service. There’s a worked example for teams using GitHub Actions.
 
 ## Quick start
 

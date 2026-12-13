@@ -1,3 +1,5 @@
+import {listExecutionLeases} from './runtime/execution-leases.mjs';
+import {buildScope,assertBuildScope} from './governance.mjs';
 import { captureAssurance, assertAssurance } from './assurance.mjs';
 import { requestHash } from './runtime/project-operation-files.mjs';
 import { inspectPersistedPlanOperation, appendPersistedPlanOperationResolution } from './runtime/autonomy-operations.mjs';
@@ -902,6 +904,7 @@ function startOwnedDeliveryPhase(projectRoot, slug, phaseId) {
     if (approval.schema !== 'ewai.build-approval/v1' || approval.decision !== 'approved') {
       throw new Error('Build requires explicit Build approval recorded in SPECS before code or branch creation.');
     }
+    assertBuildScope(paths.projectRoot,slug,state,approval);
   }
   if (phaseId === 'retro') {
     const manualQa = state.humanGates.find((gate) => gate.id === 'manual-qa');
@@ -945,6 +948,7 @@ function completeOwnedDeliveryPhase(projectRoot, slug, phaseId, options) {
   }
   assertIntentCopiesConsistent(paths, state);
   const phaseProviders = phase.validation?.providers ?? state.providers;
+  if (phaseId === 'build') assertBuildScope(paths.projectRoot,slug,state);
   assertAssurance(paths.projectRoot, { ...state, currentPhase: phaseId });
   assertProjectChecksFresh(paths.projectRoot, slug, phaseId);
   if (phase.validation) assertExternalValidationComplete(phase);
@@ -1492,6 +1496,10 @@ function recordOwnedBuildApproval(projectRoot, slug, input) {
   }
   if (!input.approvedBy) throw new Error('Build approval requires the approving person or role.');
   if (input.decision !== 'approved') throw new Error('Build approval decision must be approved.');
+  // A replacement decision cannot silently extend a worker's old authority.
+  if (state.approvals?.build && listExecutionLeases(paths.projectRoot, {
+    workItemId: state.intent.id, activeOnly: true
+  }).length) throw new Error('Release active task leases before replacing Build approval.');
   const approvedAt = now();
   const securityPolicy = captureSecurityPolicy(paths.projectRoot, { capturedAt: approvedAt });
   const approval = {
@@ -1505,6 +1513,7 @@ function recordOwnedBuildApproval(projectRoot, slug, input) {
     securityPolicy,
   };
   const approvalPath = resolve(paths.gatesRoot, 'build/build-approval.json');
+  approval.scopeDigest = buildScope(paths,state,approval);
   const approvalBefore = fileSnapshot(approvalPath);
   assertIntentMutation(paths.projectRoot, state.intent.id);
   atomicJson(approvalPath, approval);
@@ -1513,6 +1522,7 @@ function recordOwnedBuildApproval(projectRoot, slug, input) {
     approvedBy: approval.approvedBy,
     approvedAt: approval.approvedAt,
     scope: approval.scope,
+    scopeDigest: approval.scopeDigest,
     securityPolicy,
   };
   try {

@@ -1,3 +1,4 @@
+import {assertBuildScope} from '../governance.mjs';
 import {isShared} from '../coordination/client.mjs';
 import {claimSharedTask,updateSharedTask,listSharedTasks,mirrorSharedTasks,abandonSharedRun} from '../coordination/leases.mjs';
 import { randomUUID } from 'node:crypto';
@@ -117,6 +118,7 @@ function executionReadiness(projectRoot, database, item, taskId) {
   }
   const task = execution.tasks.tasks.find((candidate) => candidate.id === taskId);
   if (!task) throw new Error(`Cannot lease ${taskId}: task does not exist in task-graph.json.`);
+  assertBuildScope(projectRoot,intent.slug);
   return { execution, task };
 }
 
