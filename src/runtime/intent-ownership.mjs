@@ -9,7 +9,7 @@ import { projectPaths } from '../paths.mjs';
 import { openRuntimeDatabase } from './database.mjs';
 import { readAutonomyPolicy } from '../autonomy.mjs';
 import { autonomyDigest, readAutonomyFile } from './autonomy-workspace.mjs';
-import { normaliseAutonomyOperation, inspectAutonomyOperation, assertNoUnresolvedIntentOperation, beginAutonomyOperation, completeAutonomyOperation, failAutonomyOperation } from './autonomy-operations.mjs';
+import { normaliseAutonomyOperation, inspectPersistedPlanOperation, inspectAutonomyOperation, assertNoUnresolvedIntentOperation, beginAutonomyOperation, completeAutonomyOperation, failAutonomyOperation } from './autonomy-operations.mjs';
 
 const context = new AsyncLocalStorage();
 const processInstance = randomUUID();
@@ -180,6 +180,7 @@ export function releaseIntentOwnership(root, handle) {
 
 export function assertIntentMutation(root, reference, database = null) {
   const paths = intentMutationPaths(root), intentId = resolveIntentMutationReference(paths.projectRoot, reference), active = context.getStore();
+  if (active?.recoveryOnly) intentOwnershipError('intent-recovery-context-conflict', 403);
   if (!active || active.key !== key(paths.projectRoot, intentId)) intentOwnershipError('intent-mutation-context-required');
   if (!active.open) intentOwnershipError('intent-mutation-context-expired');
   assertMutationAuthority(paths, intentId, active.operation);
@@ -187,7 +188,7 @@ export function assertIntentMutation(root, reference, database = null) {
   return assertIntentOwnership(paths.projectRoot, active.handle);
 }
 
-const humanActions = new Set(['approve-build', 'approve-manual-qa', 'ratify-plan', 'ratify-evidence']);
+const humanActions = new Set(['correct-existing-code', 'correct-ui-applicability', 'approve-build', 'approve-manual-qa', 'ratify-plan', 'ratify-evidence']);
 const preparablePhases = new Set(['intent', 'reconcile', 'plan', 'pattern-validation', 'test-plan']);
 function assertMutationAuthority(paths, intentId, operation, nested = null) {
   if (nested?.grantDigest && nested.grantDigest !== operation.grantDigest) intentOwnershipError('autonomy-grant-context-mismatch', 403);
@@ -233,6 +234,7 @@ export function recoverStoppedIntentOwnership(root, owner, intentId) {
 // Synchronous canonical transitions only. Workers propose outside this critical
 // section; acceptance enters it with a still-current ownership capability.
 export function withIntentMutation(root, reference, operation, callback) {
+  if (context.getStore()?.recoveryOnly) intentOwnershipError('intent-recovery-context-conflict', 403);
   if(!operation||typeof operation!=='object')intentOwnershipError('intent-mutation-invalid',422);
   const request={...operation,mutationId:operation?.mutationId??randomUUID()};
   return withSharedMutation(root, reference, request, () => withLocalIntentMutation(root, reference, request, callback));
@@ -243,6 +245,7 @@ function withLocalIntentMutation(root, reference, operation, callback) {
   if (typeof callback !== 'function' || !operation || typeof operation !== 'object') intentOwnershipError('intent-mutation-invalid', 422);
   if (callback.constructor?.name === 'AsyncFunction') intentOwnershipError('intent-mutation-must-be-synchronous', 422);
   const active = context.getStore();
+  if (active?.recoveryOnly) intentOwnershipError('intent-recovery-context-conflict', 403);
   if (active && !active.open) intentOwnershipError('intent-mutation-context-expired');
   if (active?.operation.grantDigest && active.key !== key(paths.projectRoot, intentId)) intentOwnershipError('autonomy-intent-not-permitted', 403);
   if (active?.key === key(paths.projectRoot, intentId)) {
@@ -290,4 +293,42 @@ function synchronousResult(scope, callback) {
   if (result?.then) scope.executionStopped = false;
   if (!scope.executionStopped) intentOwnershipError('intent-mutation-must-be-synchronous', 422);
   return result;
+}
+
+
+export function assertIntentOperationRecovery(root, reference, operationId, attemptDigest) {
+  const paths = intentMutationPaths(root), intentId = resolveIntentMutationReference(root, reference), scope = context.getStore();
+  if (!scope?.open || scope.recoveryOnly !== true || scope.key !== key(paths.projectRoot, intentId)
+    || scope.operationId !== operationId || scope.attemptDigest !== attemptDigest) intentOwnershipError('intent-recovery-context-required', 403);
+  return assertIntentOwnership(paths.projectRoot, scope.handle);
+}
+
+// A separate, closed coordination boundary, never an ordinary mutation bypass.
+// It can acknowledge an immutable journal record but cannot persist a phase.
+export function assertPersistedPlanRecoveryCaller(root) {
+  if (context.getStore()) intentOwnershipError('intent-recovery-context-conflict', 403);
+  if (isShared(root)) intentOwnershipError('local-recovery-standalone-only');
+}
+
+export function withPersistedPlanOperationRecovery(root, reference, input, callback) {
+  assertPersistedPlanRecoveryCaller(root);
+  if (typeof callback !== 'function' || callback.constructor?.name === 'AsyncFunction') intentOwnershipError('intent-mutation-must-be-synchronous', 422);
+  const paths = intentMutationPaths(root), intentId = resolveIntentMutationReference(root, reference);
+  const inspected = inspectPersistedPlanOperation(root, intentId, input.operationId);
+  if (inspected.resolution) intentOwnershipError('local-recovery-conflict');
+  if (inspected.attempt.digest !== input.expectedAttemptDigest) intentOwnershipError('local-recovery-attempt-changed');
+  recoverStoppedIntentOwnership(root, inspected.attempt.owner, intentId);
+  const handle = acquireLocalIntentOwnership(root, intentId, { ownerId: `plan-recovery-${randomUUID()}` });
+  const scope = { key: key(paths.projectRoot, intentId), handle, recoveryOnly: true, operationId: input.operationId,
+    attemptDigest: input.expectedAttemptDigest, open: true, executionStopped: true };
+  try {
+    return withMutex(paths, intentId, () => context.run(scope, () => {
+      try {
+        assertIntentOperationRecovery(root, intentId, input.operationId, input.expectedAttemptDigest);
+        const latest = inspectPersistedPlanOperation(root, intentId, input.operationId);
+        if (latest.attempt.digest !== input.expectedAttemptDigest) intentOwnershipError('local-recovery-attempt-changed');
+        return synchronousResult(scope, callback);
+      } finally { scope.open = false; }
+    }), handle);
+  } finally { releaseIntentOwnership(root, handle); }
 }

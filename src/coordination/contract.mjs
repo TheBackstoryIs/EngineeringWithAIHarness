@@ -5,7 +5,7 @@ export const maximumBodyBytes=4*1024*1024;
 export const identifier=/^[a-z0-9][a-z0-9._-]{0,79}$/;
 export const intentIdentifier=/^[a-z0-9]+(?:-[a-z0-9]+)*\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const roles=Object.freeze(['reader','developer','approver','owner']);
-export const mutationActions=new Set(['begin-harness','start-phase','complete-phase','record-gate','record-validation',
+export const mutationActions=new Set(['correct-existing-code', 'correct-ui-applicability','begin-harness','start-phase','complete-phase','record-gate','record-validation',
   'approve-build','approve-manual-qa','ratify-plan','ratify-evidence','update-projection','update-phase-projection',
   'start-session','update-session','finish-session','publish-document','create-intent','attach-persona','detach-persona',
   'apply-evidence','afk-build','prepare-phase','record-evidence','update-intent','resume-shelf','project-change','project-check-start','project-check-execute']);

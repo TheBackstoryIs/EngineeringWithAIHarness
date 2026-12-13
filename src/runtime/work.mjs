@@ -188,8 +188,10 @@ function syncLocalWorkItems(projectRoot, suppliedDatabase = null) {
     `);
     const clearDerivedGroups = database.prepare("DELETE FROM group_items WHERE work_item_id = ? AND source = 'derived'");
     const restoreCommittedState = database.prepare(`
-      UPDATE work_items SET lane = ?, state = ?, intent_state = ?, completion_percent = ?,
-        current_phase = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+      UPDATE work_items SET lane = :lane, state = :state, intent_state = :intentState,
+        completion_percent = :progress, current_phase = :phase, updated_at = CURRENT_TIMESTAMP
+      WHERE id = :id AND (lane, state, intent_state, completion_percent, current_phase)
+        IS NOT (:lane, :state, :intentState, :progress, :phase)
     `);
     const supersedePrototypes = database.prepare(`
       UPDATE artefacts SET status = 'superseded'
@@ -227,14 +229,10 @@ function syncLocalWorkItems(projectRoot, suppliedDatabase = null) {
           defaults.progress,
           defaults.phase
         );
-        restoreCommittedState.run(
-          defaults.lane,
-          defaults.state,
-          defaults.intentState,
-          defaults.progress,
-          defaults.phase,
-          intent.id
-        );
+        restoreCommittedState.run({
+          id: intent.id, lane: defaults.lane, state: defaults.state,
+          intentState: defaults.intentState, progress: defaults.progress, phase: defaults.phase
+        });
         insertGroup.run(intent.domain, groupName(intent.domain));
         clearDerivedGroups.run(intent.id);
         linkGroup.run(findGroup.get(intent.domain).id, intent.id, index);

@@ -1,3 +1,5 @@
+import { inspectPersistedPlanOperation, appendPersistedPlanOperationResolution } from './runtime/autonomy-operations.mjs';
+import { inspectExistingCodeApplicability, inspectUiApplicability } from './delivery-applicability.mjs';
 import {refreshSharedIntent} from './coordination/integration.mjs';
 import { randomUUID } from 'node:crypto';
 import {assertProjectChecksFresh} from './runtime/project-checks.mjs';
@@ -7,7 +9,8 @@ import {
   mkdirSync,
   readFileSync,
   rmdirSync,
-  rmSync
+  rmSync,
+  writeFileSync
 } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +19,7 @@ import {codingPolicyDigest,assertCodingPolicyFresh,assertModelPolicy} from './co
 import { updateIntentDeliveryState, validateIntentStateCopies } from './intents.mjs';
 import { loadProjectConfig } from './project.mjs';
 import { readRuntimeIntent } from './runtime/intents.mjs';
-import { withIntentMutation, assertIntentMutation, intentOwnershipError } from './runtime/intent-ownership.mjs';
+import { withIntentMutation, assertIntentMutation, intentOwnershipError, assertPersistedPlanRecoveryCaller, withPersistedPlanOperationRecovery, safeIntentMutationPath } from './runtime/intent-ownership.mjs';
 import {
   addActivityEvent,
   finishActiveSession,
@@ -263,11 +266,13 @@ function transitionSnapshot(paths, state) {
   };
 }
 
-function restoreTransition(paths, snapshot) {
+function restoreTransition(paths, snapshot, projectionStarted) {
   for (const file of snapshot.files) {
     if (file.existed) atomicText(file.path, file.content);
     else rmSync(file.path, { force: true });
   }
+  // Replaying an untouched projection would advance work_items.updated_at.
+  if (!projectionStarted) return;
   const before = snapshot.operational;
   if (!before?.item) return;
   updateWorkItem(paths.projectRoot, before.item.id, {
@@ -297,6 +302,7 @@ function restoreTransition(paths, snapshot) {
 function persistTransition(paths, state) {
   assertIntentMutation(paths.projectRoot, state.intent.id);
   const snapshot = transitionSnapshot(paths, state);
+  let projectionStarted = false;
   try {
     assertIntentMutation(paths.projectRoot, state.intent.id);
     state.updatedAt = now();
@@ -304,6 +310,7 @@ function persistTransition(paths, state) {
     assertIntentMutation(paths.projectRoot, state.intent.id);
     writeDeliveryDocuments(paths, state);
     assertIntentMutation(paths.projectRoot, state.intent.id);
+    projectionStarted = true;
     const item = syncOperationalProjection(paths, state);
     validateIntentStateCopies(paths.projectRoot, copies.markdownPath, {
       status: state.intent.status,
@@ -318,7 +325,7 @@ function persistTransition(paths, state) {
   } catch (error) {
     try {
       assertIntentMutation(paths.projectRoot, state.intent.id);
-      restoreTransition(paths, snapshot);
+      restoreTransition(paths, snapshot, projectionStarted);
     } catch (rollbackError) {
       error.rollbackError = rollbackError.message;
     }
@@ -495,6 +502,94 @@ export function readDeliveryState(projectRoot, slug) {
     throw new Error(`Invalid EWAI delivery state for ${slug}`);
   }
   return normaliseDeliveryValidation(paths, state);
+}
+
+function existingCodePreview(projectRoot, slug) {
+  const paths = deliveryPaths(projectRoot, slug);
+  const state = readDeliveryState(projectRoot, slug);
+  return { schema: 'ewai.existing-code-applicability-preview/v1', slug,
+    ...inspectExistingCodeApplicability(paths, state) };
+}
+
+export function previewExistingCodeApplicability(projectRoot, slug) {
+  return existingCodePreview(projectRoot, slug);
+}
+
+export function correctExistingCodeApplicability(projectRoot, slug, input = {}) {
+  if (input.confirmed !== true) throw new Error('Existing-code correction requires explicit confirmation.');
+  for (const [key, limit] of [['approvedBy', 200], ['reason', 2000]]) {
+    if (typeof input[key] !== 'string' || !input[key].trim() || input[key].length > limit
+      || /[\u0000-\u001f\u007f]/.test(input[key])) throw new Error(`Existing-code correction requires a bounded ${key}.`);
+  }
+  if (typeof input.expectedStateDigest !== 'string' || !/^[a-f0-9]{64}$/.test(input.expectedStateDigest)) throw new Error('Existing-code correction requires the current state digest.');
+  return withIntentMutation(projectRoot, slug, {
+    action: 'correct-existing-code', input: { expectedStateDigest: input.expectedStateDigest, approvedBy: input.approvedBy, reason: input.reason }, ownership: input.ownership
+  }, () => {
+    const preview = existingCodePreview(projectRoot, slug);
+    if (preview.stateDigest !== input.expectedStateDigest) throw new Error('Delivery state changed since preview; obtain a current digest.');
+    if (!preview.permitted) throw new Error(`Existing-code correction refused: ${preview.blockers.map(b => b.code).join(', ')}.`);
+    const paths = deliveryPaths(projectRoot, slug), state = readDeliveryState(projectRoot, slug);
+    const reconcile = state.phases.find(phase => phase.id === 'reconcile');
+    reconcile.status = 'pending';
+    reconcile.statusReason = '';
+    reconcile.completedAt = null;
+    state.currentPhase = nextRequiredPhase(state);
+    const receipt = { schema: 'ewai.existing-code-applicability-correction/v1', slug,
+      id: randomUUID(), approvedBy: input.approvedBy.trim(), reason: input.reason.trim(), correctedAt: now(),
+      beforeStateDigest: preview.stateDigest, runIds: [...state.runs], from: 'skipped', to: 'pending', phase: 'reconcile' };
+    const receiptPath = resolve(paths.gatesRoot, 'applicability', receipt.id + '.json');
+    safeIntentMutationPath(paths.projectRoot, receiptPath);
+    mkdirSync(dirname(receiptPath), { recursive: true });
+    safeIntentMutationPath(paths.projectRoot, receiptPath);
+    const content = JSON.stringify(receipt, null, 2) + '\n';
+    writeFileSync(receiptPath, content, { flag: 'wx', mode: 0o600 });
+    const relativePath = relative(paths.projectRoot, receiptPath).replaceAll('\\', '/');
+    state.applicabilityCorrections = [...(state.applicabilityCorrections ?? []), { path: relativePath, sha256: sha256(content) }];
+    try { persistTransition(paths, state); }
+    catch (error) {
+      if (!error.rollbackError) rmSync(receiptPath, { force: true });
+      throw error;
+    }
+    return { state, receiptPath: relativePath };
+  });
+}
+
+export function previewUiApplicability(projectRoot, slug) {
+  const paths = deliveryPaths(projectRoot, slug), state = readDeliveryState(projectRoot, slug);
+  return { schema: 'ewai.ui-applicability-preview/v1', slug, ...inspectUiApplicability(paths, state) };
+}
+
+export function correctUiApplicability(projectRoot, slug, input = {}) {
+  if (input.confirmed !== true) throw new Error('UI applicability correction requires explicit confirmation.');
+  for (const [key, limit] of [['approvedBy', 200], ['reason', 2000]]) {
+    if (typeof input[key] !== 'string' || !input[key].trim() || input[key].length > limit
+      || /[\u0000-\u001f\u007f]/.test(input[key])) throw new Error(`UI applicability correction requires a bounded ${key}.`);
+  }
+  if (typeof input.expectedStateDigest !== 'string' || !/^[a-f0-9]{64}$/.test(input.expectedStateDigest)) throw new Error('UI applicability correction requires the current state digest.');
+  return withIntentMutation(projectRoot, slug, {
+    action: 'correct-ui-applicability', input: { expectedStateDigest: input.expectedStateDigest, approvedBy: input.approvedBy, reason: input.reason }, ownership: input.ownership
+  }, () => {
+    const preview = previewUiApplicability(projectRoot, slug);
+    if (preview.stateDigest !== input.expectedStateDigest) throw new Error('Delivery state changed since preview; obtain a current digest.');
+    if (!preview.permitted) throw new Error(`UI applicability correction refused: ${preview.blockers.map(b => b.code).join(', ')}.`);
+    const paths = deliveryPaths(projectRoot, slug), state = readDeliveryState(projectRoot, slug);
+    const ui = state.adjuncts.find(phase => phase.id === 'ui-design');
+    ui.status = 'pending'; ui.statusReason = ''; ui.completedAt = null;
+    state.currentPhase = nextRequiredPhase(state);
+    const receipt = { schema: 'ewai.ui-applicability-correction/v1', slug, id: randomUUID(),
+      approvedBy: input.approvedBy.trim(), reason: input.reason.trim(), correctedAt: now(),
+      beforeStateDigest: preview.stateDigest, runIds: [...state.runs], from: 'skipped', to: 'pending', phase: 'ui-design' };
+    const receiptPath = resolve(paths.gatesRoot, 'applicability', receipt.id + '.json');
+    safeIntentMutationPath(paths.projectRoot, receiptPath); mkdirSync(dirname(receiptPath), { recursive: true });
+    safeIntentMutationPath(paths.projectRoot, receiptPath);
+    const content = JSON.stringify(receipt, null, 2) + '\n';
+    writeFileSync(receiptPath, content, { flag: 'wx', mode: 0o600 });
+    const relativePath = relative(paths.projectRoot, receiptPath).replaceAll('\\', '/');
+    state.applicabilityCorrections = [...(state.applicabilityCorrections ?? []), { path: relativePath, sha256: sha256(content) }];
+    try { persistTransition(paths, state); }
+    catch (error) { if (!error.rollbackError) rmSync(receiptPath, { force: true }); throw error; }
+    return { state, receiptPath: relativePath };
+  });
 }
 
 export function beginDelivery(projectRoot, slug, options = {}) {
@@ -1514,4 +1609,58 @@ function recordOwnedManualQaApproval(projectRoot, slug, input) {
     details: approval.evidencePath
   });
   return { ...approval, releaseReadiness };
+}
+
+
+function persistedPlanProof(projectRoot, slug, operationId) {
+  const inspected = inspectPersistedPlanOperation(projectRoot, slug, operationId), paths = deliveryPaths(projectRoot, slug);
+  // Read directly rather than the compatibility-normalising delivery reader:
+  // preview cannot migrate state, hydrate a shared mirror or write gate reports.
+  const state = JSON.parse(readFileSync(safeIntentMutationPath(paths.projectRoot, paths.statePath), 'utf8'));
+  const phase = state.phases?.find(item => item.id === 'plan');
+  if (state.schema !== 'ewai.delivery-state/v1' || state.slug !== slug || state.intent?.id !== inspected.attempt.intentId
+    || phase?.status !== 'completed' || !Number.isFinite(Date.parse(phase.completedAt))
+    || !Number.isFinite(Date.parse(inspected.attempt.startedAt)) || Date.parse(phase.completedAt) < Date.parse(inspected.attempt.startedAt)
+    || inspected.attempt.predecessor?.coreDigest === inspected.current.coreDigest
+    || phase.gatePath !== relative(paths.projectRoot, resolve(paths.gatesRoot, 'plan/gate-ledger.json')).replaceAll('\\', '/')
+    || !/^[a-f0-9]{64}$/.test(phase.gateSha256 ?? '')) intentOwnershipError('local-recovery-plan-not-persisted');
+  assertIntentCopiesConsistent(paths, state);
+  // This validator is explicitly read-only; readPassingGate writes a report.
+  assertCompletedEvidenceFresh(paths, state);
+  assertProjectChecksFresh(paths.projectRoot, slug, 'plan');
+  if (inspected.current.digest !== inspectPersistedPlanOperation(projectRoot, slug, operationId).current.digest) intentOwnershipError('local-recovery-canonical-changed');
+  return { inspected, proof: { phase: 'plan', status: 'completed', completedAt: phase.completedAt,
+    gatePath: phase.gatePath, gateSha256: phase.gateSha256 } };
+}
+
+export function previewPersistedPlanOperationRecovery(projectRoot, slug, operationId) {
+  const { inspected, proof } = persistedPlanProof(projectRoot, slug, operationId);
+  return { schema: 'ewai.persisted-plan-operation-recovery-preview/v1', eligible: true, operationId,
+    intentId: inspected.attempt.intentId, attemptDigest: inspected.attempt.digest, canonicalDigest: inspected.current.digest,
+    outcomeSnapshotMismatch: inspected.outcome ? inspected.outcome.resultDigest !== inspected.current.digest : null,
+    planProof: proof, sideEffectStatus: 'not-replayed-unverified', alreadyResolved: Boolean(inspected.resolution) };
+}
+
+export function recoverPersistedPlanOperation(projectRoot, slug, input = {}) {
+  assertPersistedPlanRecoveryCaller(projectRoot);
+  const allowed = new Set(['operationId', 'confirmed', 'expectedAttemptDigest', 'expectedCanonicalDigest', 'reviewedBy', 'reason']);
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !allowed.has(key)) || input.confirmed !== true) intentOwnershipError('local-recovery-confirmation-required', 422);
+  for (const [key, maximum] of [['reviewedBy', 200], ['reason', 2000]]) {
+    if (typeof input[key] !== 'string' || !input[key].trim() || input[key].length > maximum || /[\u0000-\u001f\u007f]/.test(input[key])) intentOwnershipError('local-recovery-review-required', 422);
+  }
+  for (const key of ['expectedAttemptDigest', 'expectedCanonicalDigest']) if (!/^sha256:[a-f0-9]{64}$/.test(input[key] ?? '')) intentOwnershipError('local-recovery-digest-required', 422);
+  const inspected = inspectPersistedPlanOperation(projectRoot, slug, input.operationId);
+  if (inspected.resolution) {
+    const record = inspected.resolution;
+    if (record.expectedAttemptDigest !== input.expectedAttemptDigest || record.canonicalDigest !== input.expectedCanonicalDigest
+      || record.reviewedBy !== input.reviewedBy || record.reason !== input.reason) intentOwnershipError('local-recovery-conflict');
+    return { status: 'acknowledged', replayed: false, idempotent: true, resolution: record };
+  }
+  return withPersistedPlanOperationRecovery(projectRoot, slug, input, () => {
+    const { inspected: current, proof } = persistedPlanProof(projectRoot, slug, input.operationId);
+    if (current.attempt.digest !== input.expectedAttemptDigest) intentOwnershipError('local-recovery-attempt-changed');
+    if (current.current.digest !== input.expectedCanonicalDigest) intentOwnershipError('local-recovery-canonical-changed');
+    const resolution = appendPersistedPlanOperationResolution(projectRoot, slug, input.operationId, input, proof);
+    return { status: 'acknowledged', replayed: false, idempotent: false, resolution };
+  });
 }

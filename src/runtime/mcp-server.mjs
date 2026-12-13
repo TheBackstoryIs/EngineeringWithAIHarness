@@ -17,6 +17,10 @@ import {
   completeDeliveryPhase,
   continueDelivery,
   phaseGateTemplate,
+  previewExistingCodeApplicability,
+  correctExistingCodeApplicability,
+  previewUiApplicability,
+  correctUiApplicability,
   readDeliveryState,
   recordBuildApproval,
   recordExternalValidationCycle,
@@ -1441,6 +1445,44 @@ server.registerTool(
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
   },
   async ({ slug, ...input }) => result(withProjectAccess(beginDelivery(paths.projectRoot, slug, input),slug))
+);
+
+server.registerTool(
+  'ewai_delivery_correct_existing_code',
+  {
+    title: 'Preview or correct existing-code applicability',
+    description: 'Preview by default. Explicit confirmation and the current digest restore only an initially skipped reconciliation obligation; preserve the run and require normal reconciliation gates.',
+    inputSchema: {
+      slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+      confirmed: z.boolean().default(false),
+      expectedStateDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+      approvedBy: z.string().min(1).max(200).optional(),
+      reason: z.string().min(1).max(2000).optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+  },
+  async ({ slug, confirmed, ...input }) => result(withProjectAccess(confirmed
+    ? correctExistingCodeApplicability(paths.projectRoot, slug, { ...input, confirmed })
+    : previewExistingCodeApplicability(paths.projectRoot, slug), slug))
+);
+
+server.registerTool(
+  'ewai_delivery_correct_ui_applicability',
+  {
+    title: 'Preview or correct UI applicability',
+    description: 'Preview by default. Explicit confirmation and the current digest restore only an initially skipped UI Design obligation before planning; preserve the run and require normal UI gates.',
+    inputSchema: {
+      slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+      confirmed: z.boolean().default(false),
+      expectedStateDigest: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+      approvedBy: z.string().min(1).max(200).optional(),
+      reason: z.string().min(1).max(2000).optional()
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false }
+  },
+  async ({ slug, confirmed, ...input }) => result(withProjectAccess(confirmed
+    ? correctUiApplicability(paths.projectRoot, slug, { ...input, confirmed })
+    : previewUiApplicability(paths.projectRoot, slug), slug))
 );
 
 server.registerTool(
