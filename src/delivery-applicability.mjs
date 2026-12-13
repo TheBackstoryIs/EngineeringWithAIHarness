@@ -191,4 +191,3 @@ function inspectApplicability(paths, state, ui = false) {
 
 export function inspectExistingCodeApplicability(paths, state) { return inspectApplicability(paths, state); }
 export function inspectUiApplicability(paths, state) { return inspectApplicability(paths, state, true); }
-
