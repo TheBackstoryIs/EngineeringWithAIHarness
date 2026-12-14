@@ -1,3 +1,4 @@
+import {recordLearning,reviewCapacity,replayLesson,readLesson} from './learning.mjs';
 import {acceptanceRequest,acceptanceStatus,recordAcceptance} from './acceptance.mjs';
 import {verifyMergeCandidate} from './governance.mjs';
 import { assuranceStatus, runAssuranceCheck } from './assurance.mjs';
@@ -680,6 +681,10 @@ Commands:
   ewai delivery evidence-amendment SLUG [--yes --approved-by NAME --reason TEXT --expected-state-digest DIGEST] [--project PATH]
   ewai delivery validation-cycle SLUG PHASE --provider claude|codex|grok|antigravity --outcome pass|issues [--response PATH] [--fix PATH] [--notes TEXT] [--project PATH]
   ewai delivery approve-build SLUG --yes --approved-by NAME [--scope TEXT] [--acceptance-key BASE64] [--project PATH]
+  ewai learn record SLUG --input PROJECT_RELATIVE_JSON --yes [--project PATH] [--json]
+  ewai learn show SLUG LESSON [--project PATH] [--json]
+  ewai learn replay SLUG LESSON --target SLUG --yes [--project PATH] [--json]
+  ewai learn capacity [--owner NAME] [--project PATH] [--json]
   ewai acceptance request|status SLUG [--project PATH] [--json]
   ewai acceptance record SLUG --input PROJECT_RELATIVE_JSON --yes [--project PATH] [--json]
   ewai delivery approve-manual-qa SLUG --yes --approved-by NAME --evidence PATH [--notes TEXT] [--project PATH]
@@ -2358,6 +2363,19 @@ export async function run(args) {
       return;
     }
 
+    if (command === 'learn') {
+      const root=selectedProject(args);
+      if (subcommand==='capacity') print(reviewCapacity(root,option(args,'--owner')),json);
+      else if (subcommand==='show') print(readLesson(root,args[2],args[3]),json);
+      else if (subcommand==='record' && has(args,'--yes'))
+        print(recordLearning(root,args[2],readProjectJsonInput(root,option(args,'--input'),'Learning')),json);
+      else if (subcommand==='replay') {
+        const result=replayLesson(root,args[2],args[3],option(args,'--target'),has(args,'--yes'));
+        print(result,json);
+        if (result.status!=='passed') process.exitCode=1;
+      } else throw new Error('Use learn capacity, show, replay or record --input FILE --yes');
+      return;
+    }
     if (command === 'acceptance') {
       const root=selectedProject(args), slug=args[2] ?? '';
       if (subcommand==='request') print(acceptanceRequest(root,slug),json);

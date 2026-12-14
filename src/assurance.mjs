@@ -185,7 +185,20 @@ export function assertAssurance(root,state) {
   if (report.blocked) fail('assurance-required');
 }
 
-export function runAssuranceCheck(projectRoot,slug,name,{confirmed=false}={}) {
+// Lessons retain the receipt that the current check would otherwise replace.
+export function learningReceipt(root,state,name,expected) {
+  const ctx=scope(root,state);
+  if (!ctx.names.includes(identifier(name)) || inspect(ctx,name).status!==expected)
+    fail(expected==='failed'?'failure-required':'repair-required');
+  const {digest,...value}=readJson(root,location(ctx,name));
+  if (requestHash(value)!==digest || value.status!==expected ||
+      requestHash(value.inputs)!==requestHash(fingerprint(ctx,name)) ||
+      (expected==='failed' && (!Number.isInteger(value.exitCode) || value.exitCode<=0)))
+    fail('invalid-lesson-receipt');
+  return {...value,digest};
+}
+
+export function runAssuranceCheck(projectRoot,slug,name,{confirmed=false,expectedPhase,expectedDefinition}={}) {
   if (confirmed !== true) fail('assurance-confirmation-required');
   const root = realpathSync(projectRoot);
   identifier(name);
@@ -193,11 +206,13 @@ export function runAssuranceCheck(projectRoot,slug,name,{confirmed=false}={}) {
   return withIntentMutation(root,slug,{action:'project-check-start'},()=>{
     const state = readJson(root,statePath);
     const ctx = scope(root,state);
+    if (expectedPhase!==undefined && ctx.phase!==expectedPhase) fail('lesson-scope-changed');
     if (state.slug !== slug || ctx.legacy || !ctx.names.includes(name)
       || state.status !== 'in-progress' || ![...state.phases,...state.adjuncts].some(p=>p.id===ctx.phase && p.status==='running'))
       fail('assurance-check-unavailable');
     const check=ctx.checks[name];
     const inputs=fingerprint(ctx,name);
+    if (expectedDefinition!==undefined && inputs.definition!==expectedDefinition) fail('lesson-scope-changed');
     const cwd=realpathSync(resolve(root,ctx.config.repositories.find(repo=>repo.name===check.repository).path));
     const path=location(ctx,name);
     const record={schema:'ewai.local-result/v1',name,slug,phase:ctx.phase,runner:source,
