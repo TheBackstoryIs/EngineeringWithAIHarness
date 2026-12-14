@@ -8,13 +8,13 @@ Engineering With AI (EWAI) helps you plan, build and review software with an AI 
 
 ## What's new in this version
 
-Version `0.5.0-beta.4` helps you spot work that’s waiting for a decision and check whether a fix still holds.
+Version `0.5.0-beta.5` introduces two experiments you can try before you rely on a new requirement or test.
 
-**See what’s waiting for you.** When several jobs finish at once, it’s easy to lose track of who needs to review what. You can see which jobs are waiting for Manual QA, who’s looking after them and how long they’ve been waiting.
+**Keep the idea from a prototype.** Say you’ve tried out a new approval screen and everyone likes the way it handles a rejected request. Describe that example in the prototype notes. EWAI can pick it out for the owner to review, with a link back to where it came from. The prototype code stays behind.
 
-**See what it took to get there.** Record the time spent reviewing and reworking a change, along with its cost. Once you accept the work, you can look back at those figures alongside the time it took from start to finish. If nobody recorded a cost, it stays unknown.
+**Find out what your tests would miss.** Imagine changing “only the manager can approve” to “anyone can approve”. Would your tests notice? You can freeze the original checks and compare the results of an isolated experiment. EWAI helps you tell the difference between a test that missed a real change and a change that never made it into the software.
 
-**Check the fix next time.** When a check catches a problem, you can save what went wrong. Once the check passes, a reviewer can decide whether to keep the lesson. You can run the check again when the same problem crops up elsewhere.
+You decide which examples and findings to take forward.
 
 ## Quick start
 
