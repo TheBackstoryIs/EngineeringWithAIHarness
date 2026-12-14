@@ -18,7 +18,7 @@ test('the Institute opens from the sidebar, reads live records, and returns to t
   t.after(async () => {
     await browser?.close();
     await stopDashboard(root);
-    rmSync(root, { recursive: true, force: true });
+    rmSync(root, { recursive: true, force: true, maxRetries: 4 });
   });
   initProject(root, { name: 'Institute fixture' });
   for (const slug of ['alpha', 'beta', 'gamma', 'delta']) createIntent(root, { slug, domain: 'platform', title: slug, details });
