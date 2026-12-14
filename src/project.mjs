@@ -399,12 +399,23 @@ export function migrateProjectValidationConfig(projectRoot) {
   return { changed, path: paths.configPath, validation };
 }
 
+// Keep only the last parse. Read the file every time, including after an
+// atomic replacement, and never hand the cached object to a caller.
+let lastProjectYaml;
+function parseProjectYaml(path) {
+  const source = readFileSync(path, 'utf8');
+  if (lastProjectYaml?.path !== path || lastProjectYaml.source !== source) {
+    lastProjectYaml = { path, source, value: YAML.parse(source) };
+  }
+  return structuredClone(lastProjectYaml.value);
+}
+
 export function loadProjectConfig(projectRoot) {
   const paths = projectPaths(projectRoot);
   if (!existsSync(paths.configPath)) {
     throw new Error(`Missing EWAI project configuration: ${paths.configPath}`);
   }
-  const config = YAML.parse(readFileSync(paths.configPath, 'utf8'));
+  const config = parseProjectYaml(paths.configPath);
   if (config?.schema !== 'ewai.project/v1') {
     throw new Error(`Unsupported EWAI project schema in ${paths.configPath}`);
   }

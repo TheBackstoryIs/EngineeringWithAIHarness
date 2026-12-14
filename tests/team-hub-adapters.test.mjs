@@ -75,7 +75,7 @@ type: organisation
 requires: []
 blueprint:
   publisher: { id: acme, name: Acme }
-  compatibility: { ewai: 0.x }
+  compatibility: { ewai: 1.x }
   modules:
     - id: delivery
       name: Delivery

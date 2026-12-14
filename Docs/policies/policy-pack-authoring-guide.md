@@ -72,7 +72,7 @@ blueprint:
     id: example
     name: Example Organisation
   compatibility:
-    ewai: 0.x
+    ewai: 1.x
   modules:
     - id: design-assurance
       name: Design assurance

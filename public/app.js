@@ -1405,6 +1405,11 @@ async function openItem(reference) {
   renderDrawer();
   if (!element('intentDialog').open) element('intentDialog').showModal();
   element('drawerContent').focus({ preventScroll: true });
+  loadAutonomyState().then(() => {
+    if (state.selected !== viewResult.value || state.selectedTab !== 'overview' || !element('intentDialog').open) return;
+    element('drawerContent').querySelector('.autonomy-intent-detail')?.remove();
+    renderAutonomyIntentDetail(state.selected.item);
+  }).catch(console.error);
 }
 
 function actionMaterials(view) {
@@ -3827,47 +3832,63 @@ async function cancelSecurityRunFromDashboard(button) {
   }
 }
 
-async function loadBoard() {
-  const [project, work, groups] = await Promise.all([api('/api/project'), api('/api/work-items'), api('/api/groups')]);
-  state.project = project;
-  state.items = work.items;
-  state.groups = groups.groups;
+let previewAllowed = true;
+async function previewBoard() {
   try {
-    state.knowledge = await api('/api/knowledge');
-    state.knowledgeError = false;
+    const { items } = await api('/api/board-preview');
+    if (!previewAllowed || !items.length || state.project) return;
+    element('runtimeStatus').textContent = 'Last indexed work · checking live status…';
+    element('kanban').innerHTML = `
+      <section class="kanban-lane">
+        <header class="lane-heading">Last indexed work</header>
+        <div class="lane-cards">${items.map(item => `
+          <article class="intent-card">
+            <div class="card-main">
+              <span class="card-domain">${escapeHtml(item.domain)}</span>
+              <strong>${escapeHtml(item.title)}</strong>
+              <small>${escapeHtml(item.currentPhase)} · updating…</small>
+            </div>
+          </article>`).join('')}
+        </div>
+      </section>`;
   } catch {
-    state.knowledge = { tree: [], documents: [], count: 0, matches: [] };
-    state.knowledgeError = true;
+    // A missing or busy index must never prevent the live read.
   }
-  try {
-    state.sessions = (await api('/api/active')).sessions;
+}
+
+let boardRead;
+let polling;
+function loadBoard() {
+  // A user action during a poll needs a fresh read after that poll finishes.
+  if (boardRead) return boardRead.catch(() => {}).then(loadBoard);
+  boardRead = api('/api/board').then(({project, items, groups, sessions}) => {
+    Object.assign(state, { project, items, groups, sessions });
     element('runtimeWarning').hidden = true;
-  } catch {
+    element('projectName').textContent = project.name;
+    element('runtimeStatus').textContent = `${items.length} intents indexed · project-local runtime`;
+    renderSummary();
+    renderPremiumUpgrade();
+    renderBoard();
+    renderLive();
+  }).catch(error => {
+    previewAllowed = false;
     element('runtimeWarning').hidden = false;
-    element('runtimeWarning').textContent = ' · live activity unavailable';
-  }
-  element('projectName').textContent = project.name;
-  element('runtimeStatus').textContent = `${work.items.length} intents indexed · project-local runtime`;
-  renderSummary();
-  renderPremiumUpgrade();
-  renderBoard();
-  renderLive();
-  renderKnowledge();
+    element('runtimeWarning').textContent = ' · refresh failed, displayed data may be stale';
+    throw error;
+  }).finally(() => { boardRead = null; });
+  return boardRead;
+}
+
+function startPolling() {
+  if (state.pollTimer) return;
+  state.pollTimer = window.setInterval(() => {
+    if (polling || boardRead || document.hidden) return;
+    polling = refreshRuntime().catch(console.error).finally(() => { polling = null; });
+  }, 5000);
 }
 
 async function refreshRuntime() {
-  const [work, groups, active, project] = await Promise.allSettled([api('/api/work-items'), api('/api/groups'), api('/api/active'), api('/api/project'), navigation.refresh()]);
-  if(project.status==='fulfilled'){state.project=project.value;renderPremiumUpgrade();}
-  if (work.status === 'fulfilled') state.items = work.value.items;
-  if (groups.status === 'fulfilled') state.groups = groups.value.groups;
-  if (active.status === 'fulfilled') {
-    state.sessions = active.value.sessions;
-    element('runtimeWarning').hidden = true;
-  } else {
-    element('runtimeWarning').hidden = false;
-    element('runtimeWarning').textContent = ' · live activity unavailable';
-  }
-  renderSummary(); renderBoard(); renderLive();
+  await Promise.all([loadBoard(), navigation.refresh().catch(console.error)]);
   if (state.view === 'hooks' && !state.hooksLoading) await loadHooks();
   if (state.view === 'security' && !state.securityLoading) await loadSecurity();
   if (state.view === 'error-reporting' && !state.errorReportLoading) await loadErrorReports();
@@ -3986,6 +4007,12 @@ function setView(view) {
   element('searchLabel').textContent = view === 'knowledge'
     ? 'Search the project Mind Palace'
     : 'Search intents, domains, and phases';
+  if (view === 'configuration') {
+    Promise.all([
+      import('./jev.js'), import('./jev-credentials.js'), import('./openai-credentials.js'),
+      import('./coding-providers.js'), import('./grok-credentials.js'),
+    ]).catch(console.error);
+  }
   if (view === 'repository') loadRepository().catch(console.error);
   if (view === 'knowledge') {
     setKnowledgeMode(state.knowledgeMode);
@@ -4005,7 +4032,7 @@ function setView(view) {
   if (view === 'portfolio') loadPortfolio().catch(console.error);
   if (view === 'rollout') loadRollout().catch(console.error);
   if (['configuration', 'companion', 'live'].includes(view)) loadAutonomyState().catch(console.error);
-  if (!state.pollTimer) state.pollTimer = window.setInterval(() => refreshRuntime().catch(console.error), 5000);
+  startPolling();
   refreshRuntime().catch(console.error);
 }
 
@@ -4862,7 +4889,8 @@ element('showDone').addEventListener('change', (event) => {
 });
 element('refresh').addEventListener('click', () => {
   if (['configuration', 'companion', 'live'].includes(state.view)) loadAutonomyState().catch(console.error);
-  if (state.view === 'hooks') loadHooks().catch(console.error);
+  if (state.view === 'knowledge' && state.knowledgeMode === 'knowledge') loadKnowledge(state.query).catch(console.error);
+  else if (state.view === 'hooks') loadHooks().catch(console.error);
   else if (state.view === 'policies') loadPolicy().catch(console.error);
   else if (state.view === 'security') loadSecurity().catch(console.error);
   else if (state.view === 'error-reporting') loadErrorReports().catch(console.error);
@@ -5029,9 +5057,9 @@ const institute=createInstituteView({
 element('instituteOpen').addEventListener('click',()=>institute.open());
 const navigation=createDashboardNavigation({api,onSelect:setView,onManageLicence:()=>element('premiumSetup').click()});
 configureAutonomyDashboard({api,getItems:()=>state.items,openIntent:openItem,showView:setView});
-Promise.all([navigation.refresh(),loadBoard()]).then(() => {
-  loadAutonomyState().catch(console.error);
-  if (!state.pollTimer) state.pollTimer = window.setInterval(() => refreshRuntime().catch(console.error), 5000);
+const preview = Promise.race([previewBoard(), new Promise(resolve => setTimeout(resolve, 500))]);
+Promise.all([navigation.refresh(), preview.then(loadBoard)]).then(() => {
+  startPolling();
 }).catch((error) => {
   element('runtimeStatus').textContent = error.message;
   element('kanban').innerHTML = `<div class="fatal-error"><strong>Dashboard unavailable</strong><p>${escapeHtml(error.message)}</p></div>`;

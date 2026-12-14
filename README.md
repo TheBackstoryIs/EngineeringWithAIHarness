@@ -8,13 +8,13 @@ Engineering With AI (EWAI) helps you plan, build and review software with an AI 
 
 ## What's new in this version
 
-Version `0.5.0-beta.5` introduces two experiments you can try before you rely on a new requirement or test.
+Version `1.0.0-beta.1` is about getting some time back.
 
-**Keep the idea from a prototype.** Say you’ve tried out a new approval screen and everyone likes the way it handles a rejected request. Describe that example in the prototype notes. EWAI can pick it out for the owner to review, with a link back to where it came from. The prototype code stays behind.
+**See your work sooner.** You can get straight to the board without waiting for EWAI to check which coding tools you’ve installed. Open Configuration when you need those details.
 
-**Find out what your tests would miss.** Imagine changing “only the manager can approve” to “anyone can approve”. Would your tests notice? You can freeze the original checks and compare the results of an isolated experiment. EWAI helps you tell the difference between a test that missed a real change and a change that never made it into the software.
+**Pick up the thread.** If your agent still has the last context pack, use `--fast` with `--previous` to send just what’s changed. EWAI still checks the current evidence. Starting a fresh chat? Leave out the previous pack and you’ll get the whole picture.
 
-You decide which examples and findings to take forward.
+**It’s snowing at the Institute.** Look up at the roof. Pause motion and the flakes stop too.
 
 ## Quick start
 

@@ -17,7 +17,7 @@ test('a newly saved automatic pool is shown exactly in the autonomy approval pre
   let browser;t.after(async()=>{await browser?.close();await stopDashboard(root);rmSync(root,{recursive:true,force:true});});
   const started=await ensureDashboard(root,{home:resolve(root,'isolated-home'),premiumCheck:Promise.resolve({access:'unavailable',installed:false,verified:false,accessReason:'licence-not-configured'})});
   browser=await chromium.launch({headless:true});const page=await browser.newPage();await page.goto(started.url);
-  await page.locator('#configurationNav:enabled').click();await page.waitForFunction(()=>document.querySelector('#codingProvidersForm select[name=primary]').disabled===false);
+  await page.locator('#configurationNav:enabled').click();await page.waitForFunction(()=>document.querySelector('#codingProvidersForm select[name=primary]')?.disabled===false);
   await page.locator('#codingProvidersForm [name=primary]').selectOption('auto');
   for(const role of ['secondary','tertiary'])await page.locator('#codingProvidersForm [name='+role+']').selectOption('off');
   for(const provider of ['claude','antigravity'])await page.locator('#codingProviderPool [value='+provider+']').click();
@@ -66,7 +66,7 @@ test('live provider panel saves native settings and keeps a stale draft',{timeou
   const started=await ensureDashboard(root,{home:resolve(root,'isolated-home'),premiumCheck:Promise.resolve({access:'unavailable',installed:false,verified:false,accessReason:'licence-not-configured'})});
   browser=await chromium.launch({headless:true});const page=await browser.newPage({viewport:{width:1360,height:1000}}),errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.goto(started.url);await page.waitForFunction(()=>document.getElementById('configurationNav').disabled===false);await page.locator('#configurationNav').click();
-  await page.waitForFunction(()=>document.querySelector('#codingProvidersForm select[name=primary]').disabled===false);
+  await page.waitForFunction(()=>document.querySelector('#codingProvidersForm select[name=primary]')?.disabled===false);
   await page.locator('#codingProvidersForm [name=primary]').selectOption('grok');
   assert.equal(await page.locator('#codingProviderSave').isDisabled(),false,JSON.stringify({errors,status:await page.locator('#codingProviderStatus').textContent(),preview:await page.locator('#codingProviderPreview').textContent()}));
   await page.locator('#codingProviderSave').click();await page.getByText('Provider settings saved. No delivery started.',{exact:true}).waitFor();

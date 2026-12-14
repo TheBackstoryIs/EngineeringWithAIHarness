@@ -54,7 +54,7 @@ blueprint:
     id: acme
     name: Acme
   compatibility:
-    ewai: 0.x
+    ewai: 1.x
   modules:
     - id: delivery
       name: Delivery
@@ -86,7 +86,7 @@ type: design-system
 requires: []
 design_system:
   compatibility:
-    ewai: 0.x
+    ewai: 1.x
   provenance:
     kind: owner-declared
     summary: Approved source

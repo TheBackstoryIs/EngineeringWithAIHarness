@@ -17,7 +17,7 @@ type: design-system
 requires: []
 design_system:
   compatibility:
-    ewai: 0.x
+    ewai: 1.x
   provenance:
     kind: owner-declared
     summary: Fictional example for learning the pack workflow.

@@ -51,7 +51,7 @@ function project({ configured = true } = {}) {
   writeFileSync(resolve(packRoot, 'pack.yaml'), YAML.stringify({
     schema: 'ewai.pack/v1', id: 'org.northstar.delivery', name: 'Northstar Delivery', description: 'Governed delivery.',
     version: '1.0.0', type: 'organisation', requires: [],
-    blueprint: { publisher: { id: 'northstar', name: 'Northstar Digital' }, compatibility: { ewai: '0.x' }, modules: [{
+    blueprint: { publisher: { id: 'northstar', name: 'Northstar Digital' }, compatibility: { ewai: '1.x' }, modules: [{
       id: 'policy', name: 'Policy', description: 'Delivery policy.', required: true,
       standards: [], personas: [], design_systems: [], starter_packs: [], boilerplates: [],
       policies: [{ id: 'delivery-policy', title: 'Delivery policy', source: 'policies/delivery-policy.yaml' }],

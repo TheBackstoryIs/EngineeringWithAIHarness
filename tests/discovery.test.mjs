@@ -32,7 +32,7 @@ function writeOrganisationBlueprint(root) {
     requires: [],
     blueprint: {
       publisher: { id: 'northstar', name: 'Northstar Digital' },
-      compatibility: { ewai: '0.x' },
+      compatibility: { ewai: '1.x' },
       modules: [
         {
           id: 'api-conventions',

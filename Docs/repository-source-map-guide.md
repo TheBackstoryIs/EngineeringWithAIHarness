@@ -166,7 +166,7 @@ blueprint:
     id: northstar
     name: Northstar Digital
   compatibility:
-    ewai: 0.x
+    ewai: 1.x
   modules:
     - id: repository-conventions
       name: Repository conventions

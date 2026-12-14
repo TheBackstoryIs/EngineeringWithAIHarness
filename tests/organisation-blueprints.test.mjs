@@ -24,7 +24,7 @@ function manifest(overrides = {}) {
     requires: [],
     blueprint: {
       publisher: { id: 'northstar', name: 'Northstar Digital' },
-      compatibility: { ewai: '0.x' },
+      compatibility: { ewai: '1.x' },
       modules: [
         {
           id: 'api-conventions',
@@ -239,7 +239,7 @@ test('rejects publisher mismatch, incompatible runtime, traversal, and symbolic-
     rmSync(root, { recursive: true, force: true });
     mkdirSync(root);
     writePack(root, manifest({
-      blueprint: { ...manifest().blueprint, compatibility: { ewai: '1.x' } }
+      blueprint: { ...manifest().blueprint, compatibility: { ewai: '2.x' } }
     }));
     const incompatible = listOrganisationBlueprints({ roots: [{ path: root }] });
     assert.equal(projectOrganisationBlueprint(incompatible[0]).compatible, false);

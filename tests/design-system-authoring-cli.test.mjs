@@ -19,7 +19,7 @@ function fixture() {
   writeFileSync(resolve(folder, 'pack.yaml'), YAML.stringify({
     schema: 'ewai.pack/v1', id: 'org.northstar.author-cli', name: 'Author CLI', description: 'Candidate.',
     version: '1.0.0', type: 'design-system', requires: [], design_system: {
-      compatibility: { ewai: '0.x' }, provenance: { kind: 'owner-declared', summary: 'Owner evidence.' },
+      compatibility: { ewai: '1.x' }, provenance: { kind: 'owner-declared', summary: 'Owner evidence.' },
       contributions: [{ id: 'principles', kind: 'principles', title: 'Principles', source: 'principles/core.md', applicability: ['prototype'], required: true }],
     },
   }, { lineWidth: 0 }));

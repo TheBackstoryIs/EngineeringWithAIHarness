@@ -398,7 +398,7 @@ function policyFixture(t, evidence = ['claim']) {
   mkdirSync(resolve(packRoot, 'policies'), { recursive: true });
   writeFileSync(resolve(packRoot, 'pack.yaml'), YAML.stringify({
     schema: 'ewai.pack/v1', id: 'org.fixture.delivery', name: 'Fixture Delivery', description: 'Governed fixture.', version: '1.0.0', type: 'organisation', requires: [],
-    blueprint: { publisher: { id: 'fixture', name: 'Fixture owner' }, compatibility: { ewai: '0.x' }, modules: [{
+    blueprint: { publisher: { id: 'fixture', name: 'Fixture owner' }, compatibility: { ewai: '1.x' }, modules: [{
       id: 'policy', name: 'Policy', description: 'Delivery policy.', required: true,
       standards: [], personas: [], design_systems: [], starter_packs: [], boilerplates: [],
       policies: [{ id: 'delivery-policy', title: 'Delivery policy', source: 'policies/delivery-policy.yaml' }],

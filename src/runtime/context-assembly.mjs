@@ -69,7 +69,7 @@ function normaliseCandidate(candidate, policyDigest) {
   const sourcePath = safeRelativePath(candidate.sourcePath);
   const sourceDigest = clean(candidate.sourceDigest) || digest(content);
   const requiredMarkers = unique(candidate.requiredMarkers);
-  const fragmentDigest = digest(canonical({ sourceDigest, policyDigest, content }));
+  const fragmentDigest = digest(canonical({ id, label, evidenceClass, sourcePath, sourceDigest, policyDigest, content }));
   const normalised = {
     id,
     label,
@@ -507,7 +507,14 @@ export function prepareProjectContext(projectRoot, input = {}) {
   const root = resolve(projectRoot);
   const focus = clean(input.focus);
   if (focus.length > 2_000) throw new Error('Context focus must be 2,000 characters or fewer.');
-  const previousPack = input.previousDigest ? readStoredContextManifest(root, input.previousDigest) : null;
+  let previousPack = input.previousDigest ? readStoredContextManifest(root, input.previousDigest) : null;
+  // A deferred segment was never sent. It cannot be treated as retained.
+  if (input.fast && previousPack) {
+    previousPack = previousPack.status === 'ready' && previousPack.fidelity.status === 'pass'
+      && previousPack.profile === input.profile && previousPack.focus === focus
+      ? { ...previousPack, segments: previousPack.segments.filter(s => ['selected', 'reused'].includes(s.disposition)) }
+      : null;
+  }
   const candidates = profileCandidates(root, input);
   const historical = historicalObligationsCandidate(root, input);
   if (historical) candidates.push(historical);
@@ -524,7 +531,7 @@ export function prepareProjectContext(projectRoot, input = {}) {
     advisoryPersonaIds: input.advisoryPersonaIds,
     retainedPersonas: input.retainedPersonas,
     previousPack,
-    previousDigest: input.previousDigest,
+    previousDigest: previousPack?.digest,
     cacheRoot: resolve(contextRuntimeRoot(root), 'cache'),
   });
   const manifestRoot = resolve(contextRuntimeRoot(root), 'manifests');

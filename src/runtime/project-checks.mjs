@@ -53,6 +53,18 @@ export async function startProjectCheck(root,input) {
   }
 }
 export function projectCheckStatus(root,input) {
+  // The worker publishes the receipt, removes its lock and exits in order.
+  // A reader can straddle those steps. Re-read once before reporting recovery.
+  try {
+    const observed = readCheckStatus(root,input);
+    if (observed.status !== 'recovery-required') return observed;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  return readCheckStatus(root,input);
+}
+
+function readCheckStatus(root,input) {
   closed(input,['slug','operationId']);
   const ctx=context(root,false),paths=operationPaths(ctx,input.slug,input.operationId),attempt=readAttempt(ctx,paths,input.slug,input.operationId);
   if(attempt.kind!=='check')fail('not-a-check');
@@ -165,7 +177,19 @@ export async function executeProjectCheck(root,slug,id) {
   if(readReceipt(ctx,paths))return;
   let owner,child,timer,heartbeat,killTimer,taskAuthority,lastLeaseRenewal=0,status='failed',exitCode=null,signal=null,after=null,afterPhaseDigest=null,failure=null;
   const chunks=[];let total=0;
-  const stop=reason=>{if(status==='running'){status=reason;terminate(child,'SIGTERM');killTimer=setTimeout(()=>terminate(child,'SIGKILL'),300);}};
+  // A child may have exited while its final output is still draining.
+  // A signal error in a stream/timer callback must not crash the worker
+  // before it records a result. The final groupStopped check owns release.
+  const requestStop = signal => {
+    try { terminate(child, signal); }
+    catch (error) { failure = error.code ?? 'stop-request-failed'; }
+  };
+  const stop = reason => {
+    if (status !== 'running') return;
+    status = reason;
+    requestStop('SIGTERM');
+    killTimer = setTimeout(() => requestStop('SIGKILL'), 300);
+  };
   try {
     if(attempt.kind!=='check'||readReceipt(ctx,paths))fail('invalid-check-attempt');
     // A spawned worker cannot dispatch until its initiating process durably

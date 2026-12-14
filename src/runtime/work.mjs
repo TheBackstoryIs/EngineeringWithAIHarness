@@ -154,7 +154,7 @@ function withDatabase(projectRoot, supplied, operation) {
 export function syncWorkItems(projectRoot, suppliedDatabase = null) {
   return withSharedRead(projectRoot,()=>syncLocalWorkItems(projectRoot,suppliedDatabase));
 }
-function syncLocalWorkItems(projectRoot, suppliedDatabase = null) {
+function syncLocalWorkItems(projectRoot, suppliedDatabase = null, snapshot = null) {
   return withDatabase(projectRoot, suppliedDatabase, (database) => {
     const indexed = syncIntentIndex(projectRoot, database);
     mirrorSharedTasks(projectRoot,database);
@@ -207,6 +207,7 @@ function syncLocalWorkItems(projectRoot, suppliedDatabase = null) {
     // Evidence readers may open their own database connection. Derive before
     // taking the projection writer, avoiding self-contention and false stale
     // results. Canonical mutations revalidate under their intent ownership.
+    const { buildRoot } = projectPaths(projectRoot);
     const derivedItems = intents.map(intent => deriveExecutionState(projectRoot, intentFromRow(intent), {
       intentCatalog: execution.catalog,
       leases: execution.leases.get(intent.id) ?? [],
@@ -215,6 +216,7 @@ function syncLocalWorkItems(projectRoot, suppliedDatabase = null) {
     try {
       intents.forEach((intent, index) => {
         const derived = derivedItems[index];
+        snapshot?.set(intent.id, derived);
         const defaults = derived.projection;
         insertItem.run(
           intent.id,
@@ -236,7 +238,7 @@ function syncLocalWorkItems(projectRoot, suppliedDatabase = null) {
         insertGroup.run(intent.domain, groupName(intent.domain));
         clearDerivedGroups.run(intent.id);
         linkGroup.run(findGroup.get(intent.domain).id, intent.id, index);
-        const deliveryRoot = resolve(projectPaths(projectRoot).buildRoot, intent.slug);
+        const deliveryRoot = resolve(buildRoot, intent.slug);
         const prototypeManifest = resolve(deliveryRoot, 'ui-design-assets/prototypes/manifest.json');
         if (existsSync(prototypeManifest)) {
           try {
@@ -299,59 +301,96 @@ function collectionMaps(database) {
   return { groups, artefacts, phases };
 }
 
-export function listWorkItems(projectRoot, options = {}) {
-  return withDatabase(projectRoot, null, (database) => {
-    syncWorkItems(projectRoot, database);
-    const maps = collectionMaps(database);
-    const execution = executionInputs(database);
-    const query = String(options.query ?? '').trim().toLowerCase();
-    const group = String(options.group ?? '').trim();
-    const lane = String(options.lane ?? '').trim();
-    const sprint = String(options.sprint ?? '').trim();
-    return database.prepare('SELECT * FROM work_items ORDER BY priority, updated_at DESC, title COLLATE NOCASE').all()
-      .map((row) => {
-        const item = rowToWorkItem(row);
-        return {
-          ...item,
-          groups: maps.groups.get(item.id) ?? [],
-          artefacts: maps.artefacts.get(item.id) ?? [],
-          phases: maps.phases.get(item.id) ?? [],
-          execution: deriveExecutionState(projectRoot, execution.catalog.get(item.intentId), {
-            intentCatalog: execution.catalog,
-            leases: execution.leases.get(item.id) ?? [],
-          }),
-        };
-      })
-      .filter((item) => !lane || item.lane === lane)
-      .filter((item) => !group || item.groups.some((candidate) => candidate.slug === group || String(candidate.id) === group))
-      .filter((item) => sprint !== 'current' || item.currentSprint)
-      .filter((item) => sprint !== 'backlog' || !item.currentSprint)
-      .filter((item) => !query || `${item.id} ${item.slug} ${item.domain} ${item.title} ${item.state} ${item.currentPhase}`.toLowerCase().includes(query));
+// The derived evidence belongs to this read only. Never reuse a previous
+// request's approval, lease or evidence when the workspace may have changed.
+function withWorkSnapshot(projectRoot, read) {
+  return withSharedRead(projectRoot, () => withDatabase(projectRoot, null, database => {
+    const snapshot = new Map();
+    syncLocalWorkItems(projectRoot, database, snapshot);
+    return read(database, snapshot);
+  }));
+}
+
+// Titles only, from the last local index. Never expose cached decisions or
+// display a shared catalogue without checking its live access rules.
+export function boardPreview(projectRoot) {
+  if (isShared(projectRoot)) return [];
+  return withDatabase(projectRoot, null, database => database.prepare(`
+    SELECT i.title, i.domain, i.current_phase AS currentPhase
+    FROM intents i LEFT JOIN work_items w ON w.id = i.id
+    WHERE i.status <> 'done'
+    ORDER BY w.priority, i.updated_at DESC, i.title COLLATE NOCASE LIMIT 100
+  `).all());
+}
+
+export function readDashboardBoard(projectRoot) {
+  return withWorkSnapshot(projectRoot, (database, snapshot) => {
+    const byStatus = Object.fromEntries(database.prepare(
+      'SELECT status, COUNT(*) AS count FROM intents GROUP BY status'
+    ).all().map(row => [row.status, row.count]));
+    return {
+      items: workRows(database, snapshot, {}),
+      groups: groupRows(database),
+      sessions: sessionRows(database, { includeCompleted: false }),
+      intents: { count: snapshot.size, byStatus },
+    };
   });
+}
+
+export function listWorkItems(projectRoot, options = {}) {
+  return withWorkSnapshot(projectRoot, (database, snapshot) => workRows(database, snapshot, options));
+}
+
+function workRows(database, snapshot, options) {
+  const maps = collectionMaps(database);
+  const query = String(options.query ?? '').trim().toLowerCase();
+  const group = String(options.group ?? '').trim();
+  const lane = String(options.lane ?? '').trim();
+  const sprint = String(options.sprint ?? '').trim();
+  return database.prepare('SELECT * FROM work_items ORDER BY priority, updated_at DESC, title COLLATE NOCASE').all()
+    .map((row) => {
+      const item = rowToWorkItem(row);
+      return {
+        ...item,
+        groups: maps.groups.get(item.id) ?? [],
+        artefacts: maps.artefacts.get(item.id) ?? [],
+        phases: maps.phases.get(item.id) ?? [],
+        execution: snapshot.get(item.intentId),
+      };
+    })
+    .filter((item) => !lane || item.lane === lane)
+    .filter((item) => !group || item.groups.some((candidate) => candidate.slug === group || String(candidate.id) === group))
+    .filter((item) => sprint !== 'current' || item.currentSprint)
+    .filter((item) => sprint !== 'backlog' || !item.currentSprint)
+    .filter((item) => !query || `${item.id} ${item.slug} ${item.domain} ${item.title} ${item.state} ${item.currentPhase}`.toLowerCase().includes(query));
 }
 
 export function listGroups(projectRoot) {
   return withDatabase(projectRoot, null, (database) => {
     syncWorkItems(projectRoot, database);
-    return database.prepare(`
-      SELECT dg.*, COUNT(gi.work_item_id) AS item_count,
-        SUM(CASE WHEN wi.current_sprint = 1 THEN 1 ELSE 0 END) AS sprint_count
-      FROM delivery_groups dg
-      LEFT JOIN group_items gi ON gi.group_id = dg.id
-      LEFT JOIN work_items wi ON wi.id = gi.work_item_id
-      GROUP BY dg.id
-      ORDER BY dg.name COLLATE NOCASE
-    `).all().map((row) => ({
-      id: row.id,
-      slug: row.slug,
-      name: row.name,
-      description: row.description,
-      status: row.status,
-      priority: row.priority,
-      itemCount: row.item_count,
-      sprintCount: row.sprint_count
-    }));
+    return groupRows(database);
   });
+}
+
+function groupRows(database) {
+  return database.prepare(`
+    SELECT dg.*, COUNT(gi.work_item_id) AS item_count,
+      SUM(CASE WHEN wi.current_sprint = 1 THEN 1 ELSE 0 END) AS sprint_count
+    FROM delivery_groups dg
+    LEFT JOIN group_items gi ON gi.group_id = dg.id
+    LEFT JOIN work_items wi ON wi.id = gi.work_item_id
+    GROUP BY dg.id
+    ORDER BY dg.name COLLATE NOCASE
+  `).all().map((row) => ({
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    description: row.description,
+    status: row.status,
+    priority: row.priority,
+    itemCount: row.item_count,
+    sprintCount: row.sprint_count
+  }));
 }
 
 export function auditOperationalState(projectRoot) {
@@ -510,29 +549,37 @@ export function listActivityEvents(projectRoot, reference, options = {}) {
     syncWorkItems(projectRoot, database);
     const item = findItem(database, reference);
     if (!item) throw new Error(`Unknown work item: ${reference}`);
-    return database.prepare(`
-      SELECT * FROM activity_events WHERE work_item_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
-    `).all(item.id, Number(options.limit ?? 100)).map(rowToEvent);
+    return activityRows(database, item.id, options.limit);
   });
+}
+
+function activityRows(database, id, limit = 100) {
+  return database.prepare(`
+    SELECT * FROM activity_events WHERE work_item_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
+  `).all(id, Number(limit ?? 100)).map(rowToEvent);
 }
 
 export function listActiveSessions(projectRoot, options = {}) {
   return withDatabase(projectRoot, null, (database) => {
     syncWorkItems(projectRoot, database);
-    const includeCompleted = options.includeCompleted !== false;
-    return database.prepare(`
-      SELECT s.*, w.slug, w.title, w.domain,
-        (SELECT e.id FROM activity_events e WHERE e.work_item_id = s.work_item_id ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS latest_event_id,
-        (SELECT e.event_type FROM activity_events e WHERE e.work_item_id = s.work_item_id ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS latest_event_type,
-        (SELECT e.summary FROM activity_events e WHERE e.work_item_id = s.work_item_id ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS latest_event_summary,
-        (SELECT e.created_at FROM activity_events e WHERE e.work_item_id = s.work_item_id ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS latest_event_at,
-        (SELECT COUNT(*) FROM activity_events e WHERE e.work_item_id = s.work_item_id) AS event_count,
-        (SELECT MAX(e.created_at) FROM activity_events e WHERE e.work_item_id = s.work_item_id AND e.event_type = 'question') AS last_question_at
-      FROM active_sessions s JOIN work_items w ON w.id = s.work_item_id
-      WHERE (? = 1 OR s.status <> 'completed')
-      ORDER BY s.updated_at DESC
-    `).all(includeCompleted ? 1 : 0).map(rowToSession);
+    return sessionRows(database, options);
   });
+}
+
+function sessionRows(database, options) {
+  const includeCompleted = options.includeCompleted !== false;
+  return database.prepare(`
+    SELECT s.*, w.slug, w.title, w.domain,
+      (SELECT e.id FROM activity_events e WHERE e.work_item_id = s.work_item_id ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS latest_event_id,
+      (SELECT e.event_type FROM activity_events e WHERE e.work_item_id = s.work_item_id ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS latest_event_type,
+      (SELECT e.summary FROM activity_events e WHERE e.work_item_id = s.work_item_id ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS latest_event_summary,
+      (SELECT e.created_at FROM activity_events e WHERE e.work_item_id = s.work_item_id ORDER BY e.created_at DESC, e.id DESC LIMIT 1) AS latest_event_at,
+      (SELECT COUNT(*) FROM activity_events e WHERE e.work_item_id = s.work_item_id) AS event_count,
+      (SELECT MAX(e.created_at) FROM activity_events e WHERE e.work_item_id = s.work_item_id AND e.event_type = 'question') AS last_question_at
+    FROM active_sessions s JOIN work_items w ON w.id = s.work_item_id
+    WHERE (? = 1 OR s.status <> 'completed')
+    ORDER BY s.updated_at DESC
+  `).all(includeCompleted ? 1 : 0).map(rowToSession);
 }
 
 function eventStatus(eventType, fallback = 'running') {
@@ -678,16 +725,18 @@ export function finishActiveSession(projectRoot, reference, input = {}) {
 }
 
 export function readWorkItemView(projectRoot, reference) {
-  const item = listWorkItems(projectRoot).find((candidate) => candidate.id === reference || candidate.slug === reference);
-  if (!item) return null;
-  return {
-    item,
-    intent: readRuntimeIntent(projectRoot, item.intentId),
-    phases: item.phases,
-    artefacts: item.artefacts,
-    activity: {
-      session: listActiveSessions(projectRoot).find((candidate) => candidate.workItemId === item.id) ?? null,
-      events: listActivityEvents(projectRoot, item.id)
-    }
-  };
+  return withWorkSnapshot(projectRoot, (database, snapshot) => {
+    const item = workRows(database, snapshot, {}).find(candidate => candidate.id === reference || candidate.slug === reference);
+    if (!item) return null;
+    return {
+      item,
+      intent: readRuntimeIntent(projectRoot, item.intentId),
+      phases: item.phases,
+      artefacts: item.artefacts,
+      activity: {
+        session: sessionRows(database, {}).find(candidate => candidate.workItemId === item.id) ?? null,
+        events: activityRows(database, item.id)
+      }
+    };
+  });
 }
