@@ -1,5 +1,6 @@
+import {assertAcceptance} from './acceptance.mjs';
 import {listExecutionLeases} from './runtime/execution-leases.mjs';
-import {buildScope,assertBuildScope} from './governance.mjs';
+import {buildScope,assertBuildScope,freezeAcceptance} from './governance.mjs';
 import { captureAssurance, assertAssurance } from './assurance.mjs';
 import { requestHash } from './runtime/project-operation-files.mjs';
 import { inspectPersistedPlanOperation, appendPersistedPlanOperationResolution } from './runtime/autonomy-operations.mjs';
@@ -949,6 +950,7 @@ function completeOwnedDeliveryPhase(projectRoot, slug, phaseId, options) {
   assertIntentCopiesConsistent(paths, state);
   const phaseProviders = phase.validation?.providers ?? state.providers;
   if (phaseId === 'build') assertBuildScope(paths.projectRoot,slug,state);
+  if (phaseId === 'delivery') assertAcceptance(paths,state);
   assertAssurance(paths.projectRoot, { ...state, currentPhase: phaseId });
   assertProjectChecksFresh(paths.projectRoot, slug, phaseId);
   if (phase.validation) assertExternalValidationComplete(phase);
@@ -1513,6 +1515,11 @@ function recordOwnedBuildApproval(projectRoot, slug, input) {
     securityPolicy,
   };
   const approvalPath = resolve(paths.gatesRoot, 'build/build-approval.json');
+  if (input.acceptanceKey !== undefined || state.approvals?.build?.acceptance) {
+    if (findTrackedPhase(state,'build').status!=='pending' || !input.acceptanceKey)
+      throw new Error('Acceptance is frozen. Review scenarios before Build.');
+    approval.acceptance=freezeAcceptance(paths.projectRoot,slug,input.acceptanceKey);
+  }
   approval.scopeDigest = buildScope(paths,state,approval);
   const approvalBefore = fileSnapshot(approvalPath);
   assertIntentMutation(paths.projectRoot, state.intent.id);
@@ -1522,6 +1529,7 @@ function recordOwnedBuildApproval(projectRoot, slug, input) {
     approvedBy: approval.approvedBy,
     approvedAt: approval.approvedAt,
     scope: approval.scope,
+    ...(approval.acceptance ? {acceptance:approval.acceptance} : {}),
     scopeDigest: approval.scopeDigest,
     securityPolicy,
   };
@@ -1562,6 +1570,7 @@ function recordOwnedManualQaApproval(projectRoot, slug, input) {
   if (nextRequiredPhase(state) !== 'manual-qa') {
     throw new Error('Manual QA approval can be recorded only after Delivery is complete.');
   }
+  assertAcceptance(paths,state);
   if (!input.approvedBy) throw new Error('Manual QA approval requires the approving person or role.');
   if (input.decision !== 'approved') throw new Error('Manual QA decision must be approved.');
   if (!input.evidencePath) throw new Error('Manual QA approval requires a project-owned evidence file.');

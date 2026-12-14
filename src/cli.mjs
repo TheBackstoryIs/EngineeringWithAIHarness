@@ -1,3 +1,4 @@
+import {acceptanceRequest,acceptanceStatus,recordAcceptance} from './acceptance.mjs';
 import {verifyMergeCandidate} from './governance.mjs';
 import { assuranceStatus, runAssuranceCheck } from './assurance.mjs';
 import {coordinationCommand} from './coordination/cli.mjs';
@@ -678,7 +679,9 @@ Commands:
   ewai delivery correct-existing-code SLUG [--yes --approved-by NAME --reason TEXT --expected-state-digest DIGEST] [--project PATH]
   ewai delivery evidence-amendment SLUG [--yes --approved-by NAME --reason TEXT --expected-state-digest DIGEST] [--project PATH]
   ewai delivery validation-cycle SLUG PHASE --provider claude|codex|grok|antigravity --outcome pass|issues [--response PATH] [--fix PATH] [--notes TEXT] [--project PATH]
-  ewai delivery approve-build SLUG --yes --approved-by NAME [--scope TEXT] [--project PATH]
+  ewai delivery approve-build SLUG --yes --approved-by NAME [--scope TEXT] [--acceptance-key BASE64] [--project PATH]
+  ewai acceptance request|status SLUG [--project PATH] [--json]
+  ewai acceptance record SLUG --input PROJECT_RELATIVE_JSON --yes [--project PATH] [--json]
   ewai delivery approve-manual-qa SLUG --yes --approved-by NAME --evidence PATH [--notes TEXT] [--project PATH]
   ewai delivery runs [SLUG] [--project PATH]
   ewai delivery runs --mark-stale [--hours N] [--project PATH]
@@ -2355,9 +2358,20 @@ export async function run(args) {
       return;
     }
 
+    if (command === 'acceptance') {
+      const root=selectedProject(args), slug=args[2] ?? '';
+      if (subcommand==='request') print(acceptanceRequest(root,slug),json);
+      else if (subcommand==='status') print(acceptanceStatus(root,slug),json);
+      else if (subcommand==='record' && has(args,'--yes'))
+        print(recordAcceptance(root,slug,readProjectJsonInput(root,option(args,'--input'),'Acceptance')),json);
+      else throw new Error('Use acceptance request, status or record --input FILE --yes');
+      return;
+    }
+
     if (command === 'delivery' && subcommand === 'approve-build') {
       if (!has(args, '--yes')) throw new Error('Build approval requires explicit --yes confirmation');
       print(recordBuildApproval(selectedProject(args), args[2] ?? '', {
+        ...(has(args,'--acceptance-key') ? {acceptanceKey:option(args,'--acceptance-key')} : {}),
         decision: 'approved',
         approvedBy: option(args, '--approved-by'),
         scope: option(args, '--scope')
