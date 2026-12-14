@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {withSharedRead} from '../coordination/integration.mjs';
 import {hydrateSharedActivity} from '../coordination/activity.mjs';
 import {isShared} from '../coordination/client.mjs';
@@ -154,7 +155,7 @@ function withDatabase(projectRoot, supplied, operation) {
 export function syncWorkItems(projectRoot, suppliedDatabase = null) {
   return withSharedRead(projectRoot,()=>syncLocalWorkItems(projectRoot,suppliedDatabase));
 }
-function syncLocalWorkItems(projectRoot, suppliedDatabase = null, snapshot = null) {
+function syncLocalWorkItems(projectRoot, suppliedDatabase = null, snapshot = null, displayCache = null) {
   return withDatabase(projectRoot, suppliedDatabase, (database) => {
     const indexed = syncIntentIndex(projectRoot, database);
     mirrorSharedTasks(projectRoot,database);
@@ -208,14 +209,51 @@ function syncLocalWorkItems(projectRoot, suppliedDatabase = null, snapshot = nul
     // taking the projection writer, avoiding self-contention and false stale
     // results. Canonical mutations revalidate under their intent ownership.
     const { buildRoot } = projectPaths(projectRoot);
-    const derivedItems = intents.map(intent => deriveExecutionState(projectRoot, intentFromRow(intent), {
-      intentCatalog: execution.catalog,
-      leases: execution.leases.get(intent.id) ?? [],
-    }));
+    const reused = new Set();
+    const existingRows = displayCache && new Set(database.prepare('SELECT intent_id FROM work_items').all().map(r=>r.intent_id));
+    const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    // Only a local dashboard worker has this cache. Store presentation fields
+    // only. Never replay task permissions, approval, assurance or lease state.
+    const graphKey = displayCache && fingerprint(intents.map(i=>[i.id,i.relationships_json]));
+    const now = Date.now();
+    const derivedItems = intents.map(intent => {
+      const leases = execution.leases.get(intent.id) ?? [];
+      const derive = () => deriveExecutionState(projectRoot, intentFromRow(intent), {
+        intentCatalog: execution.catalog, leases,
+      });
+      if (!displayCache) return derive();
+      const slug = intent.slug;
+      const prior = displayCache.get(slug);
+      displayCache.delete(slug);
+      const statePath = resolve(buildRoot,slug,'delivery-state.json');
+      const source = resolve(projectRoot,intent.path);
+      if (leases.length || execution.catalog.get(intent.id).relationships?.length || !existsSync(source)) return derive();
+      const key = fingerprint([intent,readFileSync(source,'utf8'),
+        existsSync(statePath) ? readFileSync(statePath,'utf8') : null]);
+      if (prior && existingRows.has(intent.id) && prior.graphKey===graphKey && prior.key===key && now-prior.at<30000) {
+        reused.add(intent.id);
+        displayCache.set(slug,prior);
+        // Draft actions are cheap and have no delivery evidence to replay.
+        return existsSync(statePath) ? null : derive();
+      }
+      const fresh = derive();
+      if (displayCache.size < 1000 &&
+          ['not-started','completed','paused-awaiting-manual-qa','shelf-ready'].includes(fresh.lifecycle.status)) {
+        displayCache.set(slug,{at:now,key,graphKey});
+      }
+      return fresh;
+    });
+    if (displayCache) snapshot.refresh = {reused:reused.size,updated:intents.length-reused.size};
     database.exec('BEGIN IMMEDIATE;');
     try {
       intents.forEach((intent, index) => {
         const derived = derivedItems[index];
+        // Live rows are read again below. Cached display data must never
+        // overwrite a newer canonical projection or be offered as authority.
+        if (reused.has(intent.id)) {
+          snapshot.set(intent.id, derived);
+          return;
+        }
         snapshot?.set(intent.id, derived);
         const defaults = derived.projection;
         insertItem.run(
@@ -303,10 +341,10 @@ function collectionMaps(database) {
 
 // The derived evidence belongs to this read only. Never reuse a previous
 // request's approval, lease or evidence when the workspace may have changed.
-function withWorkSnapshot(projectRoot, read) {
+function withWorkSnapshot(projectRoot, read, displayCache = null) {
   return withSharedRead(projectRoot, () => withDatabase(projectRoot, null, database => {
     const snapshot = new Map();
-    syncLocalWorkItems(projectRoot, database, snapshot);
+    syncLocalWorkItems(projectRoot, database, snapshot, displayCache);
     return read(database, snapshot);
   }));
 }
@@ -323,18 +361,19 @@ export function boardPreview(projectRoot) {
   `).all());
 }
 
-export function readDashboardBoard(projectRoot) {
+export function readDashboardBoard(projectRoot, displayCache = null) {
   return withWorkSnapshot(projectRoot, (database, snapshot) => {
     const byStatus = Object.fromEntries(database.prepare(
       'SELECT status, COUNT(*) AS count FROM intents GROUP BY status'
     ).all().map(row => [row.status, row.count]));
     return {
+      ...(snapshot.refresh ? {refresh:snapshot.refresh} : {}),
       items: workRows(database, snapshot, {}),
       groups: groupRows(database),
       sessions: sessionRows(database, { includeCompleted: false }),
       intents: { count: snapshot.size, byStatus },
     };
-  });
+  }, displayCache);
 }
 
 export function listWorkItems(projectRoot, options = {}) {

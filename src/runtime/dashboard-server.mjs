@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createBoardReader } from './board-reader.mjs';
 import {openaiCredentialStatus,configureOpenaiCredentials,checkOpenaiConnection,removeOpenaiCredentials,safeOpenaiCredentialError} from '../openai-credentials.mjs';
 import { readJevSettings,saveJevSettings,readJevMeasurements,safeJevError } from '../jev.mjs';
 import { jevCredentialStatus,configureJevCredentials,checkJevConnection,removeJevCredentials,safeJevCredentialError } from '../jev-credentials.mjs';
@@ -149,7 +150,6 @@ import {
   listGroups,
   listWorkItems,
   boardPreview,
-  readDashboardBoard,
   readWorkItemView,
   resolvePrototypeAsset,
   startActiveSession,
@@ -196,6 +196,7 @@ const paths = runtimePaths(projectRoot);
 const startedAt = new Date().toISOString();
 initializeRuntime(projectRoot);
 
+const boardReader = createBoardReader(projectRoot);
 let hookTickRunning = false;
 async function lifecycleHookTick() {
   if (hookTickRunning) return;
@@ -556,7 +557,7 @@ const server = createServer(async (request, response) => {
       return json(response, 200, { items: boardPreview(projectRoot) });
     }
     if (request.method === 'GET' && ['/api/project', '/api/board'].includes(url.pathname)) {
-      const board = url.pathname === '/api/board' ? readDashboardBoard(projectRoot) : null;
+      const board = url.pathname === '/api/board' ? await boardReader.read() : null;
       const workItems = board?.items ?? listWorkItems(projectRoot);
       const summary = {
         name: project.config.project.name,
@@ -571,7 +572,7 @@ const server = createServer(async (request, response) => {
         }
       };
       return json(response, 200, board
-        ? { project: summary, items: workItems, groups: board.groups, sessions: board.sessions }
+        ? { project: summary, items: workItems, groups: board.groups, sessions: board.sessions, refresh: board.refresh }
         : summary);
     }
     if (request.method === 'GET' && url.pathname === '/api/intents') {
@@ -1387,6 +1388,7 @@ server.listen(requestedPort, '127.0.0.1', () => {
 
 function shutdown() {
   clearInterval(lifecycleHookTimer);
+  void boardReader.close();
   server.close(() => {
     try {
       const state = JSON.parse(readFileSync(paths.dashboardStatePath, 'utf8'));

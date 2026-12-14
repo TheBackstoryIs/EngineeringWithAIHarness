@@ -1,3 +1,5 @@
+import { workshop, workshopSession } from './workshop.mjs';
+import { fastSession } from './fast-session.mjs';
 import { fastContext, fastStatus } from './performance.mjs';
 import {recordExperiment,readExperiment} from './experiments.mjs';
 import {recordLearning,reviewCapacity,replayLesson,readLesson} from './learning.mjs';
@@ -586,6 +588,11 @@ Commands:
   ewai jev decide --input PROJECT_JSON [--project PATH]
   ewai jev experiment [--limit 6] [--project PATH]
   ewai jev personas --focus TEXT [--limit 4] [--project PATH]
+  ewai fast session [--project PATH]  (one local JSON request per line on stdin)
+  ewai workshop session ID [--project PATH] (JSON lines, disposable scratch directory)
+  ewai workshop show ID [--project PATH]
+  ewai workshop replay ID [--attempt NUMBER] [--project PATH]
+  ewai workshop record ID --input FILE --yes [--project PATH]
   ewai context prepare PROFILE --slug SLUG [--task TASK] [--phase PHASE] [--focus TEXT] [--budget TOKENS] [--previous DIGEST] [--fast] [--project PATH]
   ewai context benchmark [--samples COUNT]
   ewai design-system status|list|inspect|resolve|select [ID] [--project PATH]
@@ -2373,6 +2380,28 @@ export async function run(args) {
       return;
     }
 
+    if (command === 'fast' && subcommand === 'session') {
+      const root = selectedProject(args);
+      await fastSession(root, () => listPersonas(availablePersonaRoots(root)));
+      return;
+    }
+    if (command === 'workshop') {
+      const root = selectedProject(args);
+      let input;
+      if (subcommand === 'session') {
+        await workshopSession(root,args[2]);
+        return;
+      }
+      if (subcommand === 'show') input = {action:'show'};
+      else if (subcommand === 'replay') input = {action:'replay',id:has(args,'--attempt') ? Number(option(args,'--attempt')) : undefined};
+      else if (subcommand === 'record' && has(args,'--yes')) {
+        input = readProjectJsonInput(root,option(args,'--input'),'Workshop');
+      } else throw new Error('Use workshop show, replay or record ID --input FILE --yes');
+      const result = workshop(root,args[2],input);
+      print(result,json);
+      if (result.result==='failed' && ['try','replay'].includes(input.action)) process.exitCode=1;
+      return;
+    }
     if (command === 'experiment') {
       const root=selectedProject(args);
       if (subcommand==='show') print(readExperiment(root,args[2],args[3]),json);

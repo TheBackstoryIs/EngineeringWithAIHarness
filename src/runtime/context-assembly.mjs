@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve } from 'node:path';
+import { readBytes, safePath } from './project-operation-files.mjs';
 import { projectPaths } from '../paths.mjs';
 import { selectContextualPersonas } from './persona-engagement.mjs';
 import { readBehaviourContext, renderBehaviourRechecks } from './behaviour-context.mjs';
@@ -503,6 +504,34 @@ export function readStoredContextManifest(projectRoot, digestValue) {
   return manifest;
 }
 
+// Optional focus matches supplement the profile. The mandatory selection
+// and budget checks still run on the whole pack, before building a delta.
+function focusedStandards(root, focus) {
+  const words = new Set(focus.toLowerCase().match(/[a-z0-9]{3,}/g));
+  if (!words.size) return [];
+  const directory = safePath(root, resolve(projectPaths(root).specsRoot, '4.Constraints/standards'));
+  if (!existsSync(directory)) return [];
+  const matches = readdirSync(directory, {withFileTypes:true})
+    .filter(entry => entry.isFile() && /^[a-z0-9][a-z0-9-]{0,99}\.md$/.test(entry.name))
+    .map(({name}) => ({name, score:name.slice(0,-3).split('-').filter(word=>words.has(word)).length}))
+    .filter(({score}) => score)
+    .sort((a,b) => b.score-a.score || a.name.localeCompare(b.name));
+  const selected = [];
+  for (const {name} of matches.slice(0, 3)) {
+    const file = resolve(directory,name);
+    const text = readBytes(root,file,256*1024).toString('utf8').trim();
+    if (!text) continue;
+    const sections = text.split(/(?=^## )/m);
+    const relevant = sections.filter(section => [...words].some(word => section.split('\n')[0].toLowerCase().includes(word)));
+    const content = text.length<=3200 ? text : (relevant.length ? relevant : sections).join('\n').slice(0,3000)
+      + '\n[Excerpt only. Read the full standard before applying it.]';
+    selected.push({id:'standard-'+name.slice(0,-3), label:'Related standard '+name,
+      sourcePath:relative(root,file).replaceAll('\\','/'), content, sourceDigest:digest(text),
+      priority:40, evidenceClass:'optional', selectionReason:'File name matches the current focus.'});
+  }
+  return selected;
+}
+
 export function prepareProjectContext(projectRoot, input = {}) {
   const root = resolve(projectRoot);
   const focus = clean(input.focus);
@@ -516,6 +545,7 @@ export function prepareProjectContext(projectRoot, input = {}) {
       : null;
   }
   const candidates = profileCandidates(root, input);
+  if (input.fast && focus) candidates.push(...focusedStandards(root,focus));
   const historical = historicalObligationsCandidate(root, input);
   if (historical) candidates.push(historical);
   const sourceRevision = digest(canonical(candidates.map(({ id, content }) => ({ id, content }))));

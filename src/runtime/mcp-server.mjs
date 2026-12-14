@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { fastContext, fastStatus } from '../performance.mjs';
 import {registerCoordinationTools} from '../coordination/mcp.mjs';
 import { readJevSettings,saveJevSettings,readJevMeasurements,readDecisionCredentials,safeJevError } from '../jev.mjs';
 import { jevCredentialStatus,checkJevConnection } from '../jev-credentials.mjs';
@@ -169,9 +170,9 @@ const server = new McpServer(
   }
 );
 
-function result(value) {
+function result(value, compact = false) {
   return {
-    content: [{ type: 'text', text: JSON.stringify(value ?? null, null, 2) }],
+    content: [{ type: 'text', text: JSON.stringify(value ?? null, null, compact ? 0 : 2) }],
     structuredContent: value ?? null
   };
 }
@@ -381,6 +382,7 @@ server.registerTool(
     title: 'Prepare governed model context',
     description: 'Prepare a bounded revision-bound context pack for a supported EWAI profile. The trusted MCP host receives transient model context plus a body-free safe manifest. Explicit Jev policy can send focus and bounded metadata to TypeSafe and record usage; source and persona bodies stay local. This cannot approve or execute delivery work.',
     inputSchema: {
+      fast: z.boolean().optional().describe('Send compact output. Use previousDigest only while retaining that exact context. Omit it after handoff.'),
       profile: z.enum(['companion', 'intent', 'plan', 'build-task', 'fresh-context-review', 'phase-contribution-review']),
       slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
       taskId: z.string().regex(/^T-\d{3,}$/).optional(),
@@ -391,10 +393,10 @@ server.registerTool(
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
-  async (input) => result(await prepareProjectContextWithJev(paths.projectRoot, {
-    ...input,
-    personaCatalogue: portfolioPersonas(),
-  })),
+  async input => {
+    const pack = await prepareProjectContextWithJev(paths.projectRoot, {...input, personaCatalogue:portfolioPersonas()});
+    return input.fast ? result(fastContext(pack), true) : result(pack);
+  },
 );
 
 server.registerTool(
@@ -1501,10 +1503,13 @@ server.registerTool(
   {
     title: 'Read canonical EWAI delivery state',
     description: 'Read the project-owned durable JSON delivery state for an intent.',
-    inputSchema: { slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) },
+    inputSchema: { fast: z.boolean().optional(), slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/) },
     annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
   },
-  async ({ slug }) => result(readDeliveryState(paths.projectRoot, slug))
+  async ({slug,fast}) => {
+    const state = readDeliveryState(paths.projectRoot,slug);
+    return fast ? result(fastStatus(state), true) : result(state);
+  }
 );
 
 server.registerTool(
