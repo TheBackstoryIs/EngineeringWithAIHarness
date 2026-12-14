@@ -3025,8 +3025,20 @@ function renderSecurity() {
     : '<div class="security-empty"><strong>No findings are recorded.</strong><p>This means no normalised findings are present. It is not certification that the system is secure.</p></div>';
 }
 
+let resourceConnection = null;
+let resourceRequestId = 0;
+let displayedInspection = null;
+
 function renderTeamHub() {
   const workspace = state.teamHub;
+  const connection = workspace?.mode === 'connected' ? JSON.stringify(workspace.connection) : null;
+  if (connection !== resourceConnection) {
+    resourceConnection = connection;
+    resourceRequestId++;
+    state.teamHubResources = null;
+    state.teamHubResourceInspection = null;
+    if (!workspace) renderTeamHubResources();
+  }
   const liveStatus = state.teamHubNotice || state.teamHubError || (state.teamHubLoading ? 'Loading Team Hub state…' : '');
   element('teamHubStatus').textContent = liveStatus;
   element('teamHubStatus').hidden = !liveStatus;
@@ -3073,6 +3085,9 @@ function renderTeamHubResources() {
     ? catalogue.releases.map((release) => `<button type="button" data-team-hub-resource-inspect="${escapeHtml(release.id)}" data-version="${escapeHtml(release.version)}"><span><strong>${escapeHtml(release.name)}</strong><small>${escapeHtml(release.kind.replaceAll('-', ' '))} · v${escapeHtml(release.version)}</small></span><code>${escapeHtml(release.digest)}</code></button>`).join('')
     : `<p>${state.teamHub?.mode === 'connected' ? 'No catalogue loaded. Use Refresh resources.' : 'Connect this project before reading the resource catalogue.'}</p>`;
   const inspection = state.teamHubResourceInspection;
+  // Polling keeps the same inspection. Leave its live form, selection and focus intact.
+  if (inspection && inspection === displayedInspection) return;
+  displayedInspection = inspection;
   if (!inspection) {
     detail.innerHTML = '<p>Inspection never installs a resource. Choose a release to review its exact identity and files.</p>';
     return;
@@ -4060,22 +4075,37 @@ document.addEventListener('click', async (event) => {
     return;
   }
   if (event.target.closest('[data-team-hub-resources-refresh]')) {
+    const requestId = ++resourceRequestId;
     state.teamHubNotice = 'Loading the governed resource catalogue…'; state.teamHubError = ''; renderTeamHub();
     try {
-      state.teamHubResources = await api('/api/team-hub/resources');
+      const catalogue = await api('/api/team-hub/resources');
+      if (requestId !== resourceRequestId) return;
+      state.teamHubResources = catalogue;
       state.teamHubResourceInspection = null;
       state.teamHubNotice = `Loaded ${state.teamHubResources.releases.length} immutable release${state.teamHubResources.releases.length === 1 ? '' : 's'}. Nothing was installed.`;
-    } catch (error) { state.teamHubError = error.message; state.teamHubNotice = ''; }
+    } catch (error) {
+      if (requestId !== resourceRequestId) return;
+      state.teamHubError = error.message;
+      state.teamHubNotice = '';
+    }
     renderTeamHub();
     return;
   }
   const inspectResource = event.target.closest('[data-team-hub-resource-inspect]');
   if (inspectResource) {
+    const requestId = ++resourceRequestId;
+    state.teamHubResourceInspection = null;
     state.teamHubNotice = 'Inspecting exact release metadata…'; state.teamHubError = ''; renderTeamHub();
     try {
-      state.teamHubResourceInspection = await api(`/api/team-hub/resources/${encodeURIComponent(inspectResource.dataset.teamHubResourceInspect)}/releases/${encodeURIComponent(inspectResource.dataset.version)}`);
+      const inspection = await api(`/api/team-hub/resources/${encodeURIComponent(inspectResource.dataset.teamHubResourceInspect)}/releases/${encodeURIComponent(inspectResource.dataset.version)}`);
+      if (requestId !== resourceRequestId) return;
+      state.teamHubResourceInspection = inspection;
       state.teamHubNotice = 'Release inspected. No installation or project change occurred.';
-    } catch (error) { state.teamHubError = error.message; state.teamHubNotice = ''; }
+    } catch (error) {
+      if (requestId !== resourceRequestId) return;
+      state.teamHubError = error.message;
+      state.teamHubNotice = '';
+    }
     renderTeamHub();
     return;
   }
@@ -4568,13 +4598,21 @@ document.addEventListener('submit', async (event) => {
   const input = Object.fromEntries(new FormData(event.target).entries());
   if (!event.target.elements.confirmed.checked) return;
   if (!window.confirm(`Install ${input.id}@${input.version} at the displayed digest? This will not select or apply it.`)) return;
+  const inspection = state.teamHubResourceInspection;
+  displayedInspection = null;
   state.teamHubNotice = 'Downloading, verifying and installing the exact release…'; state.teamHubError = ''; renderTeamHub();
   try {
     const result = await api('/api/team-hub/resources/install', { method: 'POST', body: JSON.stringify({ ...input, confirmed: true }) });
+    if (state.teamHubResourceInspection !== inspection) return;
     state.teamHub.resources = result.workspace;
-    state.teamHubResourceInspection.installed = result.workspace.installed.find((resource) => resource.id === input.id) ?? null;
+    const installed = result.workspace.installed.find((resource) => resource.id === input.id) ?? null;
+    state.teamHubResourceInspection = { ...inspection, installed };
     state.teamHubNotice = `${result.receipt?.action ?? 'Existing release'} complete. Select or apply the resource separately.`;
-  } catch (error) { state.teamHubError = error.message; state.teamHubNotice = ''; }
+  } catch (error) {
+    if (state.teamHubResourceInspection !== inspection) return;
+    state.teamHubError = error.message;
+    state.teamHubNotice = '';
+  }
   renderTeamHub();
 });
 

@@ -125,7 +125,24 @@ test('local Team Hub browser inspects and confirms an exact install, then report
     await page.locator('[data-team-hub-resource-inspect="org.acme.delivery"]').click();
     await assert.doesNotReject(page.locator('#teamHubResourceInstallForm').waitFor());
     await page.locator('#teamHubResourceInstallForm input[name="approvedBy"]').fill('Browser QA Owner');
-    await page.locator('#teamHubResourceInstallForm input[name="confirmed"]').check();
+    const form = page.locator('#teamHubResourceInstallForm');
+    const confirm = form.locator('input[name="confirmed"]');
+    // Trigger the same load as background polling, even when Refresh is hidden on mobile.
+    const refresh = async () => {
+      const response = page.waitForResponse(r => new URL(r.url()).pathname === '/api/team-hub');
+      const previous = await page.locator('#refresh').evaluateHandle(button => {
+        button.click();
+        return document.querySelector('#teamHubConnection dl');
+      });
+      assert.equal((await response).ok(), true);
+      await page.waitForFunction(node => !node.isConnected, previous);
+    };
+    await refresh();
+    assert.equal(await form.locator('[name="approvedBy"]').inputValue(), 'Browser QA Owner');
+    assert.equal(await form.evaluate(node => node.checkValidity()), false);
+    await confirm.check();
+    await refresh();
+    assert.equal(await confirm.isChecked(), true);
     assert.deepEqual(pageErrors, []);
     assert.equal(await page.locator('#teamHubResourceInstallForm').evaluate((form) => form.checkValidity()), true);
     await page.evaluate(() => { window.confirm = () => true; });
@@ -141,11 +158,22 @@ test('local Team Hub browser inspects and confirms an exact install, then report
     assert.equal(await page.locator('#teamHubAuthority').getByText(/cannot approve Build or Manual QA/i).count() > 0, true);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
 
+    assert.equal(await confirm.isChecked(), false);
+    assert.equal(await form.locator('[name="approvedBy"]').inputValue(), '');
+    await form.locator('[name="approvedBy"]').fill('Another review');
+    await confirm.check();
+    await page.locator('[data-team-hub-resource-inspect="org.acme.delivery"]').click();
+    await form.waitFor();
+    assert.equal(await confirm.isChecked(), false);
+    assert.equal(await form.locator('[name="approvedBy"]').inputValue(), '');
     await hub.close();
     hubClosed = true;
     await page.locator('[data-team-hub-resources-refresh]').click();
     await assert.doesNotReject(page.locator('#teamHubStatus').filter({ hasText: /fetch|connect|failed/i }).waitFor());
     assert.equal(await page.getByText('Connected contributor').isVisible(), true);
+    await page.locator('[data-team-hub-disconnect]').click();
+    await page.getByText('Single contributor', { exact: true }).waitFor();
+    assert.equal(await form.count(), 0);
   } finally {
     await browser.close();
     await stopDashboard(projectRoot);
