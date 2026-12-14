@@ -100,11 +100,12 @@ test('queue separates missing effort from zero by owner',t=>{
   f.record({action:'effort',id:'first',costMinor:0,currency:'GBP'});
   assert.equal(rows()[0].costMinor,0);
   assert.equal(rows()[0].reviewMinutes,null);
+  assert.equal(rows()[0].totalTokens,null);
 });
 
 test('accepted costs count entries once and reject conflicts',t=>{
   const f=setup(t);
-  const entry={action:'effort',id:'review',reviewMinutes:8,reworkMinutes:12,costMinor:400,currency:'GBP'};
+  const entry={action:'effort',id:'review',inputTokens:100,outputTokens:50,reviewMinutes:8,reworkMinutes:12,costMinor:400,currency:'GBP'};
   f.record(entry); f.record(entry);
   assert.throws(()=>f.record({...entry,costMinor:0}),/conflict/);
   assert.throws(()=>f.record({...entry,id:'second',currency:'EUR'}),/currency/);
@@ -120,6 +121,9 @@ test('accepted costs count entries once and reject conflicts',t=>{
   assert.equal(row.reviewMinutes,16);
   assert.equal(row.reworkMinutes,24);
   assert.equal(row.costMinor,450);
+  assert.equal(row.totalTokens,300);
+  assert.equal(row.inputTokens,200);
+  assert.throws(()=>f.record({...entry,id:'bad',outputTokens:-1}),/invalid-effort/);
   assert.equal(row.currency,'GBP');
 });
 

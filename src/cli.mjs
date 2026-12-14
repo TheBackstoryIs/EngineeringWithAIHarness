@@ -1,3 +1,6 @@
+import { workshop, workshopSession } from './workshop.mjs';
+import { fastSession } from './fast-session.mjs';
+import { fastContext, fastStatus } from './performance.mjs';
 import {recordExperiment,readExperiment} from './experiments.mjs';
 import {recordLearning,reviewCapacity,replayLesson,readLesson} from './learning.mjs';
 import {acceptanceRequest,acceptanceStatus,recordAcceptance} from './acceptance.mjs';
@@ -585,7 +588,12 @@ Commands:
   ewai jev decide --input PROJECT_JSON [--project PATH]
   ewai jev experiment [--limit 6] [--project PATH]
   ewai jev personas --focus TEXT [--limit 4] [--project PATH]
-  ewai context prepare PROFILE --slug SLUG [--task TASK] [--phase PHASE] [--focus TEXT] [--budget TOKENS] [--previous DIGEST] [--project PATH]
+  ewai fast session [--project PATH]  (one local JSON request per line on stdin)
+  ewai workshop session ID [--project PATH] (JSON lines, disposable scratch directory)
+  ewai workshop show ID [--project PATH]
+  ewai workshop replay ID [--attempt NUMBER] [--project PATH]
+  ewai workshop record ID --input FILE --yes [--project PATH]
+  ewai context prepare PROFILE --slug SLUG [--task TASK] [--phase PHASE] [--focus TEXT] [--budget TOKENS] [--previous DIGEST] [--fast] [--project PATH]
   ewai context benchmark [--samples COUNT]
   ewai design-system status|list|inspect|resolve|select [ID] [--project PATH]
   ewai design-system select ID --expected-digest DIGEST --approved-by NAME --yes [--project PATH]
@@ -669,7 +677,7 @@ Commands:
   ewai assurance status SLUG [--project PATH] [--json]
   ewai assurance run SLUG CHECK --yes [--project PATH] [--json]
   ewai delivery begin SLUG [--project PATH] [--tool HOST] [--ideate] [--existing-code] [--ui] [--mode normal|shelf|resume]
-  ewai delivery status SLUG [--project PATH]
+  ewai delivery status SLUG [--fast] [--project PATH]
   ewai delivery continue SLUG [--project PATH]
   ewai delivery resume SLUG [--project PATH] [--tool HOST]
   ewai delivery gate SLUG PHASE --input FILE [--project PATH]
@@ -1421,7 +1429,7 @@ export async function run(args) {
 
     if (command === 'context' && subcommand === 'prepare') {
       const allowedValues = new Set(['--project', '--slug', '--task', '--phase', '--focus', '--budget', '--previous']);
-      const allowedSwitches = new Set(['--json']);
+      const allowedSwitches = new Set(['--json', '--fast']);
       for (let index = 3; index < args.length; index += 1) {
         const argument = args[index];
         if (!argument.startsWith('--')) continue;
@@ -1431,7 +1439,9 @@ export async function run(args) {
       const profile = args[2] ?? '';
       const budgetValue = option(args, '--budget');
       const projectRoot = selectedProject(args);
-      print(await prepareProjectContextWithJev(projectRoot, {
+      const fast = has(args, '--fast');
+      const pack = await prepareProjectContextWithJev(projectRoot, {
+        fast,
         profile,
         slug: option(args, '--slug'),
         taskId: option(args, '--task'),
@@ -1440,7 +1450,9 @@ export async function run(args) {
         budgetTokens: budgetValue ? Number(budgetValue) : undefined,
         previousDigest: option(args, '--previous'),
         personaCatalogue: listPersonas(availablePersonaRoots(projectRoot)),
-      }), json);
+      });
+      if (fast) console.log(JSON.stringify(fastContext(pack)));
+      else print(pack, json);
       return;
     }
 
@@ -2268,7 +2280,9 @@ export async function run(args) {
     }
 
     if (command === 'delivery' && subcommand === 'status') {
-      print(readDeliveryState(selectedProject(args), args[2] ?? ''), json);
+      const state = readDeliveryState(selectedProject(args), args[2] ?? '');
+      if (has(args, '--fast')) console.log(JSON.stringify(fastStatus(state)));
+      else print(state, json);
       return;
     }
 
@@ -2366,6 +2380,28 @@ export async function run(args) {
       return;
     }
 
+    if (command === 'fast' && subcommand === 'session') {
+      const root = selectedProject(args);
+      await fastSession(root, () => listPersonas(availablePersonaRoots(root)));
+      return;
+    }
+    if (command === 'workshop') {
+      const root = selectedProject(args);
+      let input;
+      if (subcommand === 'session') {
+        await workshopSession(root,args[2]);
+        return;
+      }
+      if (subcommand === 'show') input = {action:'show'};
+      else if (subcommand === 'replay') input = {action:'replay',id:has(args,'--attempt') ? Number(option(args,'--attempt')) : undefined};
+      else if (subcommand === 'record' && has(args,'--yes')) {
+        input = readProjectJsonInput(root,option(args,'--input'),'Workshop');
+      } else throw new Error('Use workshop show, replay or record ID --input FILE --yes');
+      const result = workshop(root,args[2],input);
+      print(result,json);
+      if (result.result==='failed' && ['try','replay'].includes(input.action)) process.exitCode=1;
+      return;
+    }
     if (command === 'experiment') {
       const root=selectedProject(args);
       if (subcommand==='show') print(readExperiment(root,args[2],args[3]),json);

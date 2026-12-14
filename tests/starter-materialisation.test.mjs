@@ -62,7 +62,7 @@ function writeBlueprint(projectRoot, digest = expectedStarterDigest(), overrides
     version: '2.4.0',
     digest,
     licence: 'MIT',
-    compatibility: 'EWAI 0.x',
+    compatibility: 'EWAI 1.x',
     targets: [{ role: 'application', source_path: 'application' }],
     ...overrides,
   };
@@ -76,7 +76,7 @@ function writeBlueprint(projectRoot, digest = expectedStarterDigest(), overrides
     requires: [],
     blueprint: {
       publisher: { id: 'northstar', name: 'Northstar Digital' },
-      compatibility: { ewai: '0.x' },
+      compatibility: { ewai: '1.x' },
       modules: [{
         id: 'delivery',
         name: 'Delivery',

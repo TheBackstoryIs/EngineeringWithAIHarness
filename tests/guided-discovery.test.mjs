@@ -21,7 +21,7 @@ function writeOrganisationBlueprint(root) {
     schema: 'ewai.pack/v1', id: 'org.acme.engineering', name: 'Acme Engineering',
     description: 'Acme project conventions.', version: '1.0.0', type: 'organisation', requires: [],
     blueprint: {
-      publisher: { id: 'acme', name: 'Acme' }, compatibility: { ewai: '0.x' },
+      publisher: { id: 'acme', name: 'Acme' }, compatibility: { ewai: '1.x' },
       modules: [
         {
           id: 'foundation', name: 'Foundation', description: 'Required Acme rules.', required: true,

@@ -1,7 +1,7 @@
 import { K, W, H, SCALE, glowSprite, R } from './draw.js';
 import { ROOMS, ROOM_BY_ID, FLOOR_Y, buildBackdrop, drawStructureOn, renderRoom } from './rooms.js';
 import { drawCrate, drawFigure, hashString, makeFigure, makePalette, stepFigure } from './figures.js';
-import { drawBubble, drawBrackets, drawDesk, drawDeskLamp, drawLink, drawMovingParts, drawProgress, drawSky, drawThermometer } from './animate.js';
+import { drawBubble, drawBrackets, drawDesk, drawDeskLamp, drawLink, drawMovingParts, drawProgress, drawSky, drawSnow, drawThermometer } from './animate.js';
 
 const INTENT_COLOURS = ['#e8a33d', '#4fb3a9', '#d9694f', '#9bbf5a', '#7ea6d4', '#e08fb0', '#e8d36a', '#e07a3d'];
 const PERSONA_COLOURS = ['#d97c6a', '#6fb0d6', '#e0b04a', '#8fc27a', '#c6a3d6', '#e59a5a', '#5fc7b8', '#e8826f', '#b8b2e0', '#f0cf70'];
@@ -392,7 +392,9 @@ export function createScene({ canvas, overlay, stage, tooltip }) {
   }
 
   /* ---------- frame ---------- */
+  let snowTime = 0;
   function step(dt) {
+    snowTime += dt;
     for (const desk of desks) {
       if (desk.agent) stepFigure(desk.agent, dt);
       for (const p of desk.personas) {
@@ -474,6 +476,7 @@ export function createScene({ canvas, overlay, stage, tooltip }) {
       }
       drawStructureOn(ctx);
     } else ctx.drawImage(backdrop.bg, 0, 0, W, H);
+    drawSnow(ctx, snowTime);
     const load = {};
     for (const room of ROOMS) {
       const roomDesks = desksOf(room.id);

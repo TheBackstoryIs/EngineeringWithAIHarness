@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createBoardReader } from './board-reader.mjs';
 import {openaiCredentialStatus,configureOpenaiCredentials,checkOpenaiConnection,removeOpenaiCredentials,safeOpenaiCredentialError} from '../openai-credentials.mjs';
 import { readJevSettings,saveJevSettings,readJevMeasurements,safeJevError } from '../jev.mjs';
 import { jevCredentialStatus,configureJevCredentials,checkJevConnection,removeJevCredentials,safeJevCredentialError } from '../jev-credentials.mjs';
@@ -119,6 +120,7 @@ import {
   dispatchEligibleLifecycleDeliveries,
   readLifecycleHookWorkspace,
   reconcileCanonicalLifecycleEvents,
+  reconcileDashboardEvents,
   retryLifecycleDelivery,
 } from './lifecycle-hooks.mjs';
 import { ASSURANCE_NOTICE } from '../security-validation-config.mjs';
@@ -147,6 +149,7 @@ import {
   listActivityEvents,
   listGroups,
   listWorkItems,
+  boardPreview,
   readWorkItemView,
   resolvePrototypeAsset,
   startActiveSession,
@@ -193,12 +196,13 @@ const paths = runtimePaths(projectRoot);
 const startedAt = new Date().toISOString();
 initializeRuntime(projectRoot);
 
+const boardReader = createBoardReader(projectRoot);
 let hookTickRunning = false;
 async function lifecycleHookTick() {
   if (hookTickRunning) return;
   hookTickRunning = true;
   try {
-    reconcileCanonicalLifecycleEvents(projectRoot);
+    await reconcileDashboardEvents(projectRoot);
     await dispatchEligibleLifecycleDeliveries(projectRoot, { limit: 10 });
   } catch {
     // Hook delivery is observable through its own ledger and must not stop the dashboard.
@@ -469,7 +473,7 @@ const server = createServer(async (request, response) => {
         port: requestedPort,
         url: `http://127.0.0.1:${requestedPort}`,
         startedAt,
-        intents: runtimeIntentSummary(projectRoot)
+        intents: request.headers['x-ewai-probe'] === '1' ? undefined : runtimeIntentSummary(projectRoot)
       });
     }
     if(url.pathname==='/api/jev'||url.pathname.startsWith('/api/jev/')||url.pathname==='/api/decisions'||url.pathname.startsWith('/api/decisions/')){
@@ -549,20 +553,27 @@ const server = createServer(async (request, response) => {
       const input=strictBody(await readJson(request),['confirmed','expectedDigest','preferences'],'Dashboard preferences');
       return json(response,200,guarded(()=>saveDashboardPreferences(projectRoot,input)));
     }
-    if (request.method === 'GET' && url.pathname === '/api/project') {
-      const workItems = listWorkItems(projectRoot);
-      return json(response, 200, {
+    if (request.method === 'GET' && url.pathname === '/api/board-preview') {
+      return json(response, 200, { items: boardPreview(projectRoot) });
+    }
+    if (request.method === 'GET' && ['/api/project', '/api/board'].includes(url.pathname)) {
+      const board = url.pathname === '/api/board' ? await boardReader.read() : null;
+      const workItems = board?.items ?? listWorkItems(projectRoot);
+      const summary = {
         name: project.config.project.name,
         root: projectRoot,
         premium: premiumSummary(),
-        intents: runtimeIntentSummary(projectRoot),
+        intents: board?.intents ?? runtimeIntentSummary(projectRoot),
         work: {
           count: workItems.length,
           sprint: workItems.filter((item) => item.currentSprint).length,
           active: workItems.filter((item) => item.lane === 'active').length,
           blocked: workItems.filter((item) => item.lane === 'blocked').length
         }
-      });
+      };
+      return json(response, 200, board
+        ? { project: summary, items: workItems, groups: board.groups, sessions: board.sessions, refresh: board.refresh }
+        : summary);
     }
     if (request.method === 'GET' && url.pathname === '/api/intents') {
       return json(response, 200, {
@@ -1377,6 +1388,7 @@ server.listen(requestedPort, '127.0.0.1', () => {
 
 function shutdown() {
   clearInterval(lifecycleHookTimer);
+  void boardReader.close();
   server.close(() => {
     try {
       const state = JSON.parse(readFileSync(paths.dashboardStatePath, 'utf8'));

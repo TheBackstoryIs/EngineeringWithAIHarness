@@ -93,7 +93,7 @@ blueprint:
     id: northstar
     name: Northstar Digital
   compatibility:
-    ewai: 0.x
+    ewai: 1.x
   modules:
     - id: api-conventions
       name: API conventions
@@ -147,7 +147,7 @@ The schema is strict: unknown fields fail validation rather than being ignored.
 | `type` | Exactly `organisation`. |
 | `requires` | Organisation pack IDs only. Dependencies must be installed and compatible. |
 | `blueprint.publisher.id` | Lowercase slug and an exact match for the publisher segment in `id`. |
-| `blueprint.compatibility.ewai` | One major line such as `0.x`. It must match the installed EWAI major version. |
+| `blueprint.compatibility.ewai` | One major line such as `1.x`. It must match the installed EWAI major version. |
 | module `id` and item `id` | Lowercase slug; unique within their parent collection. |
 | module `required` | Boolean. Dependencies contribute only their required modules. |
 | standard/persona/policy `source` | Bounded relative path inside the pack; no absolute path, `..`, NUL byte, or symbolic link. |

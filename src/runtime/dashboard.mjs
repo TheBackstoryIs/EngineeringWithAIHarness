@@ -35,11 +35,14 @@ function writeState(path, state) {
   writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`, 'utf8');
 }
 
-async function health(url, timeout = 800) {
+async function health(url, timeout = 800, probe = true) {
   try {
     const target = new URL(url);
     if (target.protocol !== 'http:' || target.hostname !== '127.0.0.1') return null;
-    const response = await fetch(`${url}/api/health`, { signal: AbortSignal.timeout(timeout) });
+    const response = await fetch(`${url}/api/health`, {
+      signal: AbortSignal.timeout(timeout),
+      headers: probe ? { 'x-ewai-probe': '1' } : undefined,
+    });
     if (!response.ok) return null;
     const body = await response.json();
     return body?.schema === 'ewai.dashboard-health/v1' ? body : null;
@@ -79,11 +82,11 @@ function runtimeState(paths, response, port, owned) {
     startedAt: response.startedAt, owned };
 }
 
-export async function dashboardStatus(projectRoot) {
+export async function dashboardStatus(projectRoot, { timeout = 800, probe = false } = {}) {
   const paths = runtimePaths(projectRoot);
   const state = readState(paths.dashboardStatePath);
   if (!state?.url) return { status: 'stopped', state: null };
-  const response = await health(state.url);
+  const response = await health(state.url, timeout, probe);
   if (!matchesProject(response, paths.projectRoot, state.pid)) {
     return { status: 'stale', state };
   }
@@ -97,17 +100,17 @@ export async function dashboardStatus(projectRoot) {
 export async function ensureDashboard(projectRoot, options = {}) {
   const paths = runtimePaths(projectRoot);
   initializeRuntime(paths.projectRoot);
-  const indexed = syncIntentIndex(paths.projectRoot);
 
   // Check on every launch, including reuse; check-in shares its own promise.
-  const premium = await (options.premiumCheck ?? inspectPersonaEntitlement(loadProjectConfig(paths.projectRoot).config, { home: options.home, fetchImpl: options.premiumFetchImpl }));
+  const premiumCheck = options.premiumCheck ?? inspectPersonaEntitlement(loadProjectConfig(paths.projectRoot).config, { home: options.home, fetchImpl: options.premiumFetchImpl });
+  const [premium, indexed] = await Promise.all([premiumCheck, Promise.resolve().then(() => syncIntentIndex(paths.projectRoot))]);
   const checkin = readState(paths.checkinStatePath);
   writeState(paths.checkinStatePath, {
     ...(checkin?.schema === 'ewai.checkin-state/v1' ? checkin : {}),
     schema: 'ewai.checkin-state/v1', checkedAt: new Date().toISOString(), premium,
   });
 
-  const current = await dashboardStatus(paths.projectRoot);
+  const current = await dashboardStatus(paths.projectRoot, { probe: true });
   if (current.status === 'running') {
     return { status: 'running', started: false, intentCount: indexed.count, ...current.state };
   }
@@ -176,7 +179,7 @@ export async function ensureDashboard(projectRoot, options = {}) {
 
 export async function stopDashboard(projectRoot) {
   const paths = runtimePaths(projectRoot);
-  const current = await dashboardStatus(projectRoot);
+  const current = await dashboardStatus(projectRoot, { timeout: 15000, probe: true });
   if ((current.status !== 'running' && !current.verified) || current.state?.owned === false || current.state?.pid === process.pid) {
     rmSync(paths.dashboardStatePath, { force: true });
     return { status: 'stopped', stopped: false };

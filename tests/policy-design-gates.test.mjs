@@ -109,7 +109,7 @@ function setupProject() {
     requires: [],
     blueprint: {
       publisher: { id: 'northstar', name: 'Northstar Digital' },
-      compatibility: { ewai: '0.x' },
+      compatibility: { ewai: '1.x' },
       modules: [{
         id: 'policy', name: 'Policy', description: 'Design assurance policy.', required: true,
         standards: [], personas: [], design_systems: [], starter_packs: [], boilerplates: [],

@@ -1,1 +1,1 @@
-export const dashboardRuntimeVersion = 11;
+export const dashboardRuntimeVersion = 12;

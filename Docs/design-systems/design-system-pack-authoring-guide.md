@@ -40,7 +40,7 @@ type: design-system
 requires: []
 design_system:
   compatibility:
-    ewai: 0.x
+    ewai: 1.x
   provenance:
     kind: owner-declared
     summary: Approved product principles captured with the product owner.

@@ -19,7 +19,7 @@ function candidate(root, id = 'org.northstar.design-system') {
     schema: 'ewai.pack/v1', id, name: 'Northstar Design', description: 'Reviewed candidate.',
     version: '1.0.0', type: 'design-system', requires: [],
     design_system: {
-      compatibility: { ewai: '0.x' },
+      compatibility: { ewai: '1.x' },
       provenance: { kind: 'owner-declared', summary: 'Owner-declared product principles.' },
       contributions: [{ id: 'principles', kind: 'principles', title: 'Principles', source: 'principles/core.md', applicability: ['ui-design'], required: true }],
     },

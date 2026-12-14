@@ -79,7 +79,7 @@ modules:
         version: 4.2.0
         digest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
         licence: Apache-2.0
-        compatibility: EWAI 0.x; Node 22; deployment target reviewed separately
+        compatibility: EWAI 1.x; Node 22; deployment target reviewed separately
         targets:
           - role: api
             source_path: services/api

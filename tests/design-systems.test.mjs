@@ -24,7 +24,7 @@ function manifest(id = 'org.northstar.design-system', overrides = {}) {
     type: 'design-system',
     requires: [],
     design_system: {
-      compatibility: { ewai: '0.x' },
+      compatibility: { ewai: '1.x' },
       provenance: { kind: 'owner-declared', summary: 'Approved design-system source.' },
       contributions: [
         {
@@ -128,7 +128,7 @@ test('rejects duplicate packs, missing dependencies, cycles and incompatibility'
     rmSync(first, { recursive: true, force: true });
     mkdirSync(first);
     writePack(first, manifest('org.northstar.future', {
-      design_system: { ...manifest().design_system, compatibility: { ewai: '1.x' } },
+      design_system: { ...manifest().design_system, compatibility: { ewai: '2.x' } },
     }));
     const incompatible = listDesignSystems({ roots: [first] });
     assert.equal(projectDesignSystem(incompatible[0]).compatible, false);

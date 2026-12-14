@@ -1121,11 +1121,37 @@ function deliveryPersonaAttachments(projectRoot, state) {
 }
 
 export function reconcileCanonicalLifecycleEvents(projectRoot, options = {}) {
+  const scan = canonicalEvents(projectRoot, options, publishLifecycleEventSafely);
+  let step = scan.next();
+  while (!step.done) step = scan.next();
+  return step.value;
+}
+
+export async function reconcileDashboardEvents(projectRoot) {
+  // Keep one indexed lookup open for this pass. No transaction spans a yield.
+  // New events still use the publisher's validation and transactional duplicate check.
+  const db = openRuntimeDatabase(projectRoot);
+  try {
+    const known = db.prepare('SELECT 1 FROM lifecycle_events WHERE source_key = ?');
+    const scan = canonicalEvents(projectRoot, {}, (root, name, input) =>
+      known.get(input.sourceKey) ? { created: false } : publishLifecycleEventSafely(root, name, input));
+    let step = scan.next();
+    while (!step.done) {
+      await new Promise(resolve => setImmediate(resolve));
+      step = scan.next();
+    }
+    return step.value;
+  } finally {
+    db.close();
+  }
+}
+
+function* canonicalEvents(projectRoot, options, publish) {
   const { config, paths } = loadProjectConfig(projectRoot);
   const publications = [];
   const discovery = config.project?.discovery;
   if (discovery?.status === 'complete' && discovery.completed_at) {
-    publications.push(publishLifecycleEventSafely(projectRoot, 'ewai.project.discovery.completed', {
+    publications.push(publish(projectRoot, 'ewai.project.discovery.completed', {
       sourceKey: `project.discovery.completed:${discovery.completed_at}`,
       occurredAt: discovery.completed_at,
       sourceRevision: discovery.completed_at,
@@ -1136,9 +1162,10 @@ export function reconcileCanonicalLifecycleEvents(projectRoot, options = {}) {
     }));
   }
   for (const path of jsonFiles(resolve(paths.specsRoot, '2.Purpose/intents'))) {
+    yield;
     const state = parseJson(readFileSync(path, 'utf8'), {});
     if (state.schema !== 'ewai.intent-state/v1' || !state.slug || !state.domain) continue;
-    publications.push(publishLifecycleEventSafely(projectRoot, 'ewai.intent.created', {
+    publications.push(publish(projectRoot, 'ewai.intent.created', {
       sourceKey: `intent.created:${state.domain}/${state.slug}`,
       occurredAt: state.updatedAt,
       sourceRevision: state.updatedAt,
@@ -1154,6 +1181,7 @@ export function reconcileCanonicalLifecycleEvents(projectRoot, options = {}) {
   if (existsSync(buildRoot)) {
     for (const entry of readdirSync(buildRoot, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
+      yield;
       const statePath = resolve(buildRoot, entry.name, 'delivery-state.json');
       if (!existsSync(statePath)) continue;
       const state = parseJson(readFileSync(statePath, 'utf8'), {});
@@ -1161,7 +1189,8 @@ export function reconcileCanonicalLifecycleEvents(projectRoot, options = {}) {
       const scope = { intent: state.intent?.id ?? state.slug, delivery: state.slug };
       const personas = deliveryPersonaAttachments(paths.projectRoot, state);
       for (const phase of state.phases ?? []) {
-        if (phase.startedAt) publications.push(publishLifecycleEventSafely(projectRoot, 'ewai.delivery.phase.entered', {
+        yield;
+        if (phase.startedAt) publications.push(publish(projectRoot, 'ewai.delivery.phase.entered', {
           sourceKey: `delivery:${state.slug}:phase:${phase.id}:entered:${phase.startedAt}`,
           occurredAt: phase.startedAt,
           sourceRevision: state.updatedAt,
@@ -1171,7 +1200,7 @@ export function reconcileCanonicalLifecycleEvents(projectRoot, options = {}) {
           streamId: `delivery:${state.slug}`,
           now: options.now,
         }));
-        if (phase.completedAt && phase.status === 'completed') publications.push(publishLifecycleEventSafely(projectRoot, 'ewai.delivery.phase.completed', {
+        if (phase.completedAt && phase.status === 'completed') publications.push(publish(projectRoot, 'ewai.delivery.phase.completed', {
           sourceKey: `delivery:${state.slug}:phase:${phase.id}:completed:${phase.completedAt}`,
           occurredAt: phase.completedAt,
           sourceRevision: state.updatedAt,
@@ -1183,7 +1212,7 @@ export function reconcileCanonicalLifecycleEvents(projectRoot, options = {}) {
           now: options.now,
         }));
       }
-      if (state.approvals?.build?.approvedAt) publications.push(publishLifecycleEventSafely(projectRoot, 'ewai.delivery.build.approved', {
+      if (state.approvals?.build?.approvedAt) publications.push(publish(projectRoot, 'ewai.delivery.build.approved', {
         sourceKey: `delivery:${state.slug}:build.approved:${state.approvals.build.approvedAt}`,
         occurredAt: state.approvals.build.approvedAt,
         sourceRevision: state.updatedAt,
@@ -1195,7 +1224,7 @@ export function reconcileCanonicalLifecycleEvents(projectRoot, options = {}) {
         now: options.now,
       }));
       const manual = (state.humanGates ?? []).find((gate) => gate.id === 'manual-qa');
-      if (manual?.status === 'approved' && manual.approvedAt) publications.push(publishLifecycleEventSafely(projectRoot, 'ewai.delivery.manual-qa.approved', {
+      if (manual?.status === 'approved' && manual.approvedAt) publications.push(publish(projectRoot, 'ewai.delivery.manual-qa.approved', {
         sourceKey: `delivery:${state.slug}:manual-qa.approved:${manual.approvedAt}`,
         occurredAt: manual.approvedAt,
         sourceRevision: state.updatedAt,
@@ -1207,7 +1236,7 @@ export function reconcileCanonicalLifecycleEvents(projectRoot, options = {}) {
         now: options.now,
       }));
       const delivery = (state.phases ?? []).find((phase) => phase.id === 'delivery');
-      if (delivery?.status === 'completed' && delivery.completedAt) publications.push(publishLifecycleEventSafely(projectRoot, 'ewai.delivery.completed', {
+      if (delivery?.status === 'completed' && delivery.completedAt) publications.push(publish(projectRoot, 'ewai.delivery.completed', {
         sourceKey: `delivery:${state.slug}:completed:${delivery.completedAt}`,
         occurredAt: delivery.completedAt,
         sourceRevision: state.updatedAt,
@@ -1220,7 +1249,7 @@ export function reconcileCanonicalLifecycleEvents(projectRoot, options = {}) {
       }));
       if (deliveryReleaseReady(state, paths.projectRoot)) {
         const readyAt = manual?.approvedAt ?? state.updatedAt;
-        publications.push(publishLifecycleEventSafely(projectRoot, 'ewai.delivery.release-ready', {
+        publications.push(publish(projectRoot, 'ewai.delivery.release-ready', {
           sourceKey: `delivery:${state.slug}:release-ready:${readyAt}`,
           occurredAt: readyAt,
           sourceRevision: state.updatedAt,

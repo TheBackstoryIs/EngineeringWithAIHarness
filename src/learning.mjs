@@ -48,7 +48,7 @@ export function replayLesson(root,slug,id,target,confirmed) {
   });
 }
 
-const measures=['reviewMinutes','reworkMinutes','costMinor'];
+const measures=['reviewMinutes','reworkMinutes','costMinor','inputTokens','outputTokens'];
 function updateEffort(data,input) {
   closed(input,['action','id','currency',...measures]);
   const entry={id:identifier(input.id)};
@@ -145,6 +145,7 @@ export function reviewCapacity(root,owner='',now=Date.now()) {
         const values=data.entries.map(entry=>entry[key]);
         row[key]=values.length && values.every(Number.isSafeInteger)?values.reduce((a,b)=>a+b,0):null;
       }
+      row.totalTokens=row.inputTokens===null || row.outputTokens===null ? null : row.inputTokens+row.outputTokens;
       report[accepted?'accepted':'waiting'].push(row);
     } catch { report.unavailable.push(slug); }
   }

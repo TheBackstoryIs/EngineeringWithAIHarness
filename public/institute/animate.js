@@ -226,3 +226,18 @@ export function drawThermometer(ctx, x, baseY, fill, t) {
     }
   }
 }
+
+// Only the simulation clock advances this thin layer above the roof.
+export function drawSnow(ctx, seconds) {
+  ctx.save();
+  ctx.fillStyle = '#fff';
+  for (let i = 0; i < 84; i++) {
+    const near = i % 4 === 0;
+    const y = (i * 17.31 + seconds * (near ? 11 : 5 + i % 3)) % 44;
+    const x = (W + i * 113 + seconds * 3 + 4 * Math.sin(seconds + i)) % W;
+    ctx.globalAlpha = (near ? .95 : .66) * Math.min(1, y / 4, (44 - y) / 5);
+    const size = near ? 2 : 1;
+    ctx.fillRect(Math.floor(x), Math.floor(y), size, size);
+  }
+  ctx.restore();
+}

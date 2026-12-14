@@ -176,6 +176,12 @@ async function approvedBuildFixture(t, limits = {}) {
     .replace(/from (['"])(\.[^'"]+)\1/g, (_match, _quote, specifier) => `from ${JSON.stringify(new URL(specifier, url).href)}`) + original.slice(importsEnd);
   const fixture = await import('data:text/javascript;base64,' + Buffer.from(source + '\nexport {prepareProject, fakeProvider};').toString('base64'));
   process.env.PATH = `${fixture.prepareProject(root)}:${oldPath}`;
+  // Keep the real post-commit index update inside this disposable fixture's
+  // lifetime. A detached worker can otherwise recreate files during teardown.
+  const hook = resolve(root, '.git/hooks/post-commit');
+  const script = readFileSync(hook, 'utf8');
+  assert.match(script, /index update .* & \)/);
+  writeFileSync(hook, script.replace(' & )', ' & wait )'));
   const directory = resolve(root, 'SPECS/6.Build/safe-change'), statePath = resolve(directory, 'delivery-state.json');
   const state = JSON.parse(readFileSync(statePath)), approval = { schema: 'ewai.build-approval/v1', decision: 'approved',
     approvedBy: 'Fixture owner', approvedAt: new Date().toISOString(), scope: 'One fixture task only.' };

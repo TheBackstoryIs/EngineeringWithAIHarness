@@ -77,7 +77,7 @@ function blueprintManifest(policySource = 'policies/data-handling.yaml') {
     requires: [],
     blueprint: {
       publisher: { id: 'northstar', name: 'Northstar Digital' },
-      compatibility: { ewai: '0.x' },
+      compatibility: { ewai: '1.x' },
       modules: [{
         id: 'governance',
         name: 'Governance',

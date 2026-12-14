@@ -79,7 +79,7 @@ function configureAcceptedPack(root, files) {
     requires: [],
     blueprint: {
       publisher: { id: 'example', name: 'Example Organisation' },
-      compatibility: { ewai: '0.x' },
+      compatibility: { ewai: '1.x' },
       modules: [{
         id: 'delivery',
         name: 'Delivery',
@@ -94,7 +94,7 @@ function configureAcceptedPack(root, files) {
           version: '1.0.0',
           digest: aggregateDigest(files),
           licence: 'MIT',
-          compatibility: 'EWAI 0.x',
+          compatibility: 'EWAI 1.x',
           targets: [{ role: 'application', source_path: 'application' }],
         }],
       }],
@@ -353,12 +353,12 @@ test('binds and applies one immutable preview across separate Git repositories',
       requires: [],
       blueprint: {
         publisher: { id: 'example', name: 'Example Organisation' },
-        compatibility: { ewai: '0.x' },
+        compatibility: { ewai: '1.x' },
         modules: [{
           id: 'delivery', name: 'Delivery', description: 'Delivery defaults.', required: true, standards: [], personas: [],
           starter_packs: [{
             id: 'multi', name: 'Multi', source: 'https://example.invalid/multi.tar.gz', version: '1.0.0',
-            digest: aggregateTargetDigest(targets), licence: 'MIT', compatibility: 'EWAI 0.x',
+            digest: aggregateTargetDigest(targets), licence: 'MIT', compatibility: 'EWAI 1.x',
             targets: [{ role: 'api', source_path: 'api' }, { role: 'web', source_path: 'web' }],
           }],
         }],

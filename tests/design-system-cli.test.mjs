@@ -18,7 +18,7 @@ function fixture() {
     schema: 'ewai.pack/v1', id: 'org.northstar.design-system', name: 'Northstar',
     description: 'Northstar design.', version: '1.0.0', type: 'design-system', requires: [],
     design_system: {
-      compatibility: { ewai: '0.x' },
+      compatibility: { ewai: '1.x' },
       provenance: { kind: 'owner-declared', summary: 'Owner design guidance.' },
       contributions: [{ id: 'experience', kind: 'principles', title: 'Experience', source: 'principles/experience.md', applicability: ['prototype'], required: true }],
     },
