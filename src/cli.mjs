@@ -1,3 +1,4 @@
+import {recordExperiment,readExperiment} from './experiments.mjs';
 import {recordLearning,reviewCapacity,replayLesson,readLesson} from './learning.mjs';
 import {acceptanceRequest,acceptanceStatus,recordAcceptance} from './acceptance.mjs';
 import {verifyMergeCandidate} from './governance.mjs';
@@ -681,6 +682,8 @@ Commands:
   ewai delivery evidence-amendment SLUG [--yes --approved-by NAME --reason TEXT --expected-state-digest DIGEST] [--project PATH]
   ewai delivery validation-cycle SLUG PHASE --provider claude|codex|grok|antigravity --outcome pass|issues [--response PATH] [--fix PATH] [--notes TEXT] [--project PATH]
   ewai delivery approve-build SLUG --yes --approved-by NAME [--scope TEXT] [--acceptance-key BASE64] [--project PATH]
+  ewai experiment record SLUG --input PROJECT_RELATIVE_JSON --yes [--project PATH] [--json]
+  ewai experiment show SLUG ID [--project PATH] [--json]
   ewai learn record SLUG --input PROJECT_RELATIVE_JSON --yes [--project PATH] [--json]
   ewai learn show SLUG LESSON [--project PATH] [--json]
   ewai learn replay SLUG LESSON --target SLUG --yes [--project PATH] [--json]
@@ -2363,6 +2366,14 @@ export async function run(args) {
       return;
     }
 
+    if (command === 'experiment') {
+      const root=selectedProject(args);
+      if (subcommand==='show') print(readExperiment(root,args[2],args[3]),json);
+      else if (subcommand==='record' && has(args,'--yes'))
+        print(recordExperiment(root,args[2],readProjectJsonInput(root,option(args,'--input'),'Experiment')),json);
+      else throw new Error('Use experiment show or record --input FILE --yes');
+      return;
+    }
     if (command === 'learn') {
       const root=selectedProject(args);
       if (subcommand==='capacity') print(reviewCapacity(root,option(args,'--owner')),json);
