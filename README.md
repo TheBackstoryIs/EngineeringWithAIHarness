@@ -8,7 +8,7 @@ Engineering With AI (EWAI) helps you plan, build and review software with an AI 
 
 ## What's new in this version
 
-Version `1.0.0-beta.2` is about getting some time back.
+Version `1.0.0` is about getting some time back.
 
 **See your work sooner.** You can get straight to the board without waiting for EWAI to check which coding tools you’ve installed. Open Configuration when you need those details.
 
