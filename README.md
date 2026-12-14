@@ -14,7 +14,7 @@ Version `1.0.0-beta.1` is about getting some time back.
 
 **Pick up the thread.** If your agent still has the last context pack, use `--fast` with `--previous` to send just what’s changed. EWAI still checks the current evidence. Starting a fresh chat? Leave out the previous pack and you’ll get the whole picture.
 
-**Try an idea while everyone’s in the room.** Drop suggestions onto the Workshop board and drag the one you want to try first to the top. Fast is the default. With your coding agent connected, try a change, see what happened and go again. When you’re ready for Full, carry on with the same intent, notes and history.
+**Try an idea while everyone’s in the room.** Workshop mode keeps the examples you liked, why you ruled others out and the questions nobody could answer. When you’re happy, turn the examples you kept into a draft for the team.
 
 **Spend less time repeating yourself.** Keep a local session open for quick updates. Your assistant can ask for shorter answers over MCP too. The board can refresh changed cards while you carry on working.
 
