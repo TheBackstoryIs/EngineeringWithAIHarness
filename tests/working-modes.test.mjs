@@ -16,10 +16,10 @@ import {chromium} from 'playwright';
 import {ensureDashboard, stopDashboard} from '../src/runtime/dashboard.mjs';
 import {workingModes, preferFast, performanceSummary} from '../src/working-modes.mjs';
 
-function fixture(t){
+function fixture(t,withDashboard=false){
   const root=realpathSync(mkdtempSync(resolve(tmpdir(),'ewai-modes-')));
   initProject(root,{name:'Mode test'});
-  t.after(()=>rmSync(root,{recursive:true,force:true}));
+  if(!withDashboard)t.after(()=>rmSync(root,{recursive:true,force:true}));
   return root;
 }
 test('working mode persistence',async t=>{
@@ -56,9 +56,14 @@ test('performance dashboard',()=>{
   assert.equal(performanceSummary([...rows,{currency:'EUR',costMinor:12}]).costMinor,null);
 });
 test('workshop dashboard journey',async t=>{
-  const root=fixture(t);
+  const root=fixture(t,true);
   let browser;
-  t.after(async()=>{await browser?.close();await stopDashboard(root)});
+  t.after(async()=>{
+    try{await browser?.close()}finally{
+      await stopDashboard(root);
+      rmSync(root,{recursive:true,force:true,maxRetries:4});
+    }
+  });
   const bin=resolve(root,'test-bin');mkdirSync(bin);
   writeFileSync(resolve(bin,'codex'),'#!/usr/bin/env node\n'+
     'const fs=require("node:fs");const prompt=fs.readFileSync(0,"utf8");fs.appendFileSync("trial.txt",prompt+"\\n");console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",text:"Changed trial file"}}))',{mode:0o755});
@@ -74,6 +79,14 @@ test('workshop dashboard journey',async t=>{
   const page=await browser.newPage({viewport:{width:1440,height:960}});
   page.setDefaultTimeout(12000);
   const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  // Delay real writes so a fast browser cannot mask an unfinished save.
+  await page.route('**/api/working-modes',async route=>{
+    if(['pick','notes'].includes(route.request().postDataJSON().action)){
+      await new Promise(resolve=>setTimeout(resolve,200));
+    }
+    await route.continue();
+  });
+  const ready=()=>page.waitForFunction(()=>!document.querySelector('#workingView').inert);
   await page.goto(server.url);
   await page.selectOption('#projectMode','Workshop');
   await page.fill('#idea','Revision list');await page.press('#idea','Enter');
@@ -100,13 +113,24 @@ test('workshop dashboard journey',async t=>{
   }
   assert.match(readFileSync(resolve(root,'trial.txt'),'utf8'),/Add dates/);
   await page.selectOption('#version','0');
+  await ready();
+  assert.equal(await page.inputValue('#version'),'0');
   await page.fill('#notes','Keep first version');await page.click('#saveNotes');
-  await page.selectOption('#state','2');await page.click('#handoff');
+  await page.getByText('Notes saved.',{exact:true}).waitFor();
+  await ready();
+  await page.selectOption('#state','2');
+  await ready();
+  await page.click('#handoff');
   await page.click('#promote');
   await page.waitForFunction(()=>document.querySelector('#projectMode').value==='Full');
   const data=await workingModes(root);
   assert.equal(data.cards.length,2);
-  assert.equal(data.cards.find(c=>c.name==='Revision list').pick,0);
+  const selected=data.cards.find(c=>c.name==='Revision list');
+  assert.equal(selected.pick,0);
+  assert.equal(selected.lane,2);
+  const handoff=JSON.parse(readFileSync(resolve(root,'SPECS/3.Evidence/prototypes/workshops',selected.slug,'handoff.json')));
+  assert.equal(handoff.notes,'Keep first version');
+  assert.equal(handoff.iteration.instruction,'Show changes');
   assert.equal(readdirSync(resolve(root,'SPECS/2.Purpose/intents/workshop')).filter(f=>f.endsWith('.md')).length,2);
   assert.deepEqual(errors,[]);
 });
@@ -161,9 +185,14 @@ test('Fast owns the intent while a provider runs and releases it after completio
 });
 
 test('Performance resets the entire effort form together and records against the selected delivery',async t=>{
-  const root=fixture(t);
+  const root=fixture(t,true);
   let browser;
-  t.after(async()=>{await browser?.close();await stopDashboard(root)});
+  t.after(async()=>{
+    try{await browser?.close()}finally{
+      await stopDashboard(root);
+      rmSync(root,{recursive:true,force:true,maxRetries:4});
+    }
+  });
   for(const slug of ['first','second']){
     createIntent(root,{slug,title:slug});
     beginDelivery(root,slug,{tool:'codex'});
