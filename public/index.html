@@ -10,19 +10,22 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png">
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/institute.css">
+    <link rel="stylesheet" href="/working-modes.css">
   </head>
   <body>
     <main id="app" class="app-shell">
       <button id="sidebarBackdrop" class="sidebar-backdrop" type="button" tabindex="-1" aria-label="Close navigation" hidden></button>
       <aside id="dashboardSidebar" class="dashboard-sidebar" aria-label="Project navigation">
-        <button id="sidebarClose" class="quiet-button sidebar-close" type="button" aria-label="Close navigation">×</button>
+        <button id="sidebarClose" class="quiet-button sidebar-close" type="button" aria-label="Close navigation"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
         <div class="sidebar-brand"><img class="brand-mark" src="/assets/backstory-icon.png" alt=""><div><strong>Engineering With AI</strong><small>Your project companion</small></div></div>
         <nav class="view-switcher" aria-label="Dashboard view">
-          <button type="button" class="active" data-view="board" title="Board"><span class="sidebar-icon" aria-hidden="true">▦</span><span class="sidebar-label">Board</span></button>
-          <button type="button" data-view="companion" title="Companion"><span class="sidebar-icon" aria-hidden="true">◇</span><span class="sidebar-label">Companion</span></button>
+          <button type="button" class="active" data-view="board" title="Board"><span class="sidebar-icon" aria-hidden="true"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h18v16H3z M9 4v16m6-16v16"/></svg></span><span class="sidebar-label">Board</span></button>
+          <button type="button" data-view="companion" title="Companion"><span class="sidebar-icon" aria-hidden="true"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v12H9l-5 4z M8 9h8m-8 3h5"/></svg></span><span class="sidebar-label">Companion</span></button>
           <button type="button" data-view="live" title="Live work"><span class="live-dot sidebar-icon" aria-hidden="true"></span><span class="sidebar-label">Live work</span><span id="liveCount" class="nav-count">0</span></button>
-          <button type="button" data-view="knowledge" title="Mind Palace"><span class="sidebar-icon" aria-hidden="true">▤</span><span class="sidebar-label">Mind Palace</span></button>
-          <button type="button" data-view="repository" title="Repository"><span class="sidebar-icon" aria-hidden="true">⌕</span><span class="sidebar-label">Repository</span></button>
+          <button type="button" data-view="knowledge" title="Mind Palace"><span class="sidebar-icon" aria-hidden="true"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg></span><span class="sidebar-label">Mind Palace</span></button>
+          <button type="button" data-view="repository" title="Repository"><span class="sidebar-icon" aria-hidden="true"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6"/></svg></span><span class="sidebar-label">Repository</span></button>
+          <button type="button" data-view="workshop" title="Workshop"><span class="sidebar-icon" aria-hidden="true"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6m-5 0v7L3 21h18l-7-11V3M7 15h10"/></svg></span><span class="sidebar-label">Workshop</span></button>
+          <button type="button" data-view="performance" title="Performance"><span class="sidebar-icon" aria-hidden="true"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18M8 16v-5m5 5V5m5 11V8"/></svg></span><span class="sidebar-label">Performance</span></button>
           <p id="optionalViewHeading" class="sidebar-group-label" hidden>Additional views</p>
           <div id="optionalViewLinks"></div>
         </nav>
@@ -48,10 +51,10 @@
           <span class="sidebar-label"><strong>The Institute</strong><small>Watch delivery live</small></span>
         </button>
         <div class="sidebar-premium"><a id="premiumLearn" href="https://www.conversationalcoding.dev/personas/" target="_blank" rel="noopener noreferrer" hidden>Premium personas ↗<span class="sr-only"> (opens in a new tab)</span></a><button id="premiumSetup" type="button" class="quiet-button" hidden>Set up premium personas</button></div>
-        <div class="sidebar-bottom"><button id="configurationNav" type="button" data-view="configuration" title="Configuration" disabled><span class="sidebar-icon" aria-hidden="true">⚙</span><span class="sidebar-label">Configuration</span></button><button id="sidebarCollapse" type="button" title="Collapse sidebar" aria-label="Collapse sidebar" aria-controls="dashboardSidebar" aria-expanded="true"><span class="sidebar-icon" aria-hidden="true">«</span><span class="sidebar-label">Collapse sidebar</span></button></div>
+        <div class="sidebar-bottom"><button id="configurationNav" type="button" data-view="configuration" title="Configuration" disabled><span class="sidebar-icon" aria-hidden="true"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg></span><span class="sidebar-label">Configuration</span></button><button id="sidebarCollapse" type="button" title="Collapse sidebar" aria-label="Collapse sidebar" aria-controls="dashboardSidebar" aria-expanded="true"><span class="sidebar-icon" aria-hidden="true"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M11 6l-6 6 6 6m8-12-6 6 6 6"/></svg></span><span class="sidebar-label">Collapse sidebar</span></button></div>
       </aside>
       <header class="app-bar">
-        <button id="sidebarOpen" class="quiet-button sidebar-open" type="button" aria-label="Open navigation" aria-controls="dashboardSidebar" aria-expanded="false">☰</button>
+        <button id="sidebarOpen" class="quiet-button sidebar-open" type="button" aria-label="Open navigation" aria-controls="dashboardSidebar" aria-expanded="false"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg></button>
         <div class="brand-block">
           <img class="brand-mark" src="/assets/backstory-icon.png" alt="Engineering With AI">
           <div>
@@ -60,6 +63,7 @@
           </div>
         </div>
         <div class="app-actions">
+          <label class="wm-mode"><span>Project mode</span><select id="projectMode" disabled aria-label="Project mode"><option>Full</option><option>Fast</option><option>Workshop</option></select></label>
           <button id="kpiToggle" type="button" class="icon-button" aria-label="Show pipeline KPIs" aria-controls="summary" aria-expanded="false" title="Pipeline KPIs">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V9m6 10V5m6 14v-7m4 7H2"/></svg>
           </button>
@@ -72,6 +76,42 @@
       </header>
 
       <section id="summary" class="summary-strip" aria-label="Pipeline summary" hidden></section>
+      <section id="workingView" class="dashboard-view wm" hidden><div>
+<p id="notice" role="status"></p>
+<div id="workshop" class="wm-stack" hidden>
+<div class="wm-head"><div><p class="eyebrow">Workshop</p><h2 id="workshopName">Ideas</h2><p>Workshop uses Fast by default. Carry on with the same intent in Full.</p></div>
+<div class="wm-row"><select id="sessions" aria-label="Workshop session"></select><button id="new">New session</button><button class="primary" id="wrap">Wrap up</button></div></div>
+<form id="capture" class="wm-row"><strong id="total"></strong><input aria-label="New idea" id="idea" maxlength="100" placeholder="Capture a suggestion…" required><button class="primary">Add idea</button></form>
+<div id="ideas"></div>
+<dialog id="moveDialog" aria-labelledby="moveTitle"><h3 id="moveTitle"></h3><div id="targets"></div><form method="dialog"><button>Cancel</button></form></dialog>
+<p>Drag cards up, down or across. Tap the six dots to move a card.</p>
+</div><div id="experiment" hidden>
+<div class="wm-head"><button id="toBoard">← Workshop board</button><label class="wm-row">Idea status<select id="state"><option value="0">Backlog</option><option value="1">Considering</option><option value="2">Accepted</option><option value="3">Rejected</option></select></label></div>
+<p class="eyebrow">Fast experiment</p><h2 id="fastTitle"></h2>
+<p id="agent"></p><label class="wm-row">Intent mode<select id="override"><option value="">Project default</option><option>Fast</option><option>Full</option></select></label>
+<div class="wm-grid"><article><h3>What should change?</h3>
+<form id="runForm"><label>Instruction<textarea id="prompt" rows="4" placeholder="Show recent changes in a compact list." required></textarea></label>
+<button id="run" class="primary">Run in Fast mode</button></form>
+<label>Notes<input id="notes" placeholder="Keep decisions or a prototype link here"></label><button id="saveNotes">Save notes</button></article>
+<article><div class="wm-head"><h3>Iteration history</h3><select id="version" aria-label="Preview version"></select></div>
+<p id="initial">Run an experiment to see the agent’s response here.</p>
+<div id="result" hidden><p id="request"></p><pre id="output"></pre><p id="diff"></p></div>
+<button id="handoff" class="primary">Move to Full…</button><p id="why"></p></article></div>
+<details id="more"><summary>Examples, decisions and questions</summary>
+<div class="wm-grid">
+<article id="editor"><div class="wm-head"><h3 id="ideaTitle"></h3><span class="wm-tag">Sample rule</span></div>
+
+<label>Given<input id="given"></label><label>When<input id="when"></label><label>Then<input id="then"></label>
+<details><summary>Optional sample check</summary><label>Sample JSON<input id="sampleData" placeholder='{"days":7}'></label><label>Rule JSON<input id="rule" placeholder='{"field":"days","equals":7,"yes":"due","no":"later"}'></label><label>Expected JSON<input id="expected" placeholder='"due"'></label></details>
+<button id="try">Try example</button><div id="decision" hidden><label>Reason<input id="reason"></label><button id="keep">Keep</button><button id="park">Park</button><button id="reject">Reject</button></div></article>
+<div class="wm-stack"><article><h3>Idea record</h3><div id="history"></div></article><article><h3>Open questions</h3><div id="questions"></div><label>Question<input id="question"></label><label>Owner<input id="owner"></label><button id="add">Save question</button></article></div></div></details></div>
+<div id="review" hidden><div class="wm-head"><h2>Continue in Full</h2><button id="back">Back to Workshop</button></div><article><p>Choose an accepted intent to continue with its notes and history. Selecting an earlier response does not undo file edits.</p><div id="selected"></div><button id="promote" class="primary">Continue in Full</button></article></div>
+<div id="performance" hidden><div class="wm-head"><h2>What did delivery take?</h2><button id="record">Record effort</button></div>
+<div id="metrics" class="wm-cards"></div>
+<article><div class="wm-row"><button id="accepted">Accepted</button><button id="waiting">Waiting</button></div><div id="rows"></div></article>
+<article class="wm-list"><h3>Status response size</h3><p id="estimate"></p></article>
+<form id="effort" hidden><article><label>Intent<select id="effortSlug"></select></label><button class="primary">Save effort</button></article></form></div>
+</div></section>
       <section id="configurationView" class="dashboard-view dashboard-configuration" hidden>
         <header class="configuration-heading"><h2>Make this dashboard work for you.</h2><p>Keep the everyday tools. Add the extra views when your project needs them.</p></header>
         <form id="dashboardPreferencesForm"><div id="dashboardPreferenceGroups"></div><div class="configuration-save"><button id="saveDashboardPreferences" type="submit" class="primary-action" disabled>Save changes</button><button id="cancelDashboardPreferences" type="button" class="quiet-button">Cancel</button><output id="dashboardPreferenceStatus" aria-live="polite"></output></div></form>
