@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import {preferFast} from '../working-modes.mjs';
 import { fastContext, fastStatus } from '../performance.mjs';
 import {registerCoordinationTools} from '../coordination/mcp.mjs';
 import { readJevSettings,saveJevSettings,readJevMeasurements,readDecisionCredentials,safeJevError } from '../jev.mjs';
@@ -394,8 +395,9 @@ server.registerTool(
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   },
   async input => {
-    const pack = await prepareProjectContextWithJev(paths.projectRoot, {...input, personaCatalogue:portfolioPersonas()});
-    return input.fast ? result(fastContext(pack), true) : result(pack);
+    const fast=input.fast??preferFast(paths.projectRoot,input.slug);
+    const pack = await prepareProjectContextWithJev(paths.projectRoot, {...input,fast, personaCatalogue:portfolioPersonas()});
+    return fast ? result(fastContext(pack), true) : result(pack);
   },
 );
 
@@ -1508,7 +1510,7 @@ server.registerTool(
   },
   async ({slug,fast}) => {
     const state = readDeliveryState(paths.projectRoot,slug);
-    return fast ? result(fastStatus(state), true) : result(state);
+    return (fast??preferFast(paths.projectRoot,slug)) ? result(fastStatus(state), true) : result(state);
   }
 );
 

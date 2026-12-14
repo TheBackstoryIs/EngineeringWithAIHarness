@@ -18,6 +18,7 @@ const rolloutAdvisoryNotice = 'Rollout and persona analysis is advisory. Organis
 const meetingEvidenceDisclaimer = 'Security validation is evidence, not certification or proof that this system is secure. Tools can miss vulnerabilities and produce false positives. A qualified human must review the scope, findings, limitations and residual risk before release.';
 const knowledgeProposalDisclaimer = 'Security validation is evidence, not certification or proof that this system is secure. Tools can miss vulnerabilities and produce false positives. A qualified human must review the scope, findings, limitations and residual risk before release.';
 
+import {setupWorkingModes} from './working-modes.js';
 import {createDashboardNavigation} from './dashboard-navigation.js';
 import {configureAutonomyDashboard, loadAutonomyState, renderAutonomyIntentDetail} from './autonomy.js';
 import {createInstituteView} from './institute.js';
@@ -3977,6 +3978,7 @@ function setView(view) {
   if(!navigation.isEnabled(view)){navigation.explainDisabled(view);view='configuration';}
   navigation.select(view);
   state.view = view;
+  working.show(view);
   element('configurationView').hidden = view !== 'configuration';
   element('boardView').hidden = view !== 'board';
   element('companionView').hidden = view !== 'companion';
@@ -4000,7 +4002,7 @@ function setView(view) {
     button.classList.toggle('active', active);
     if (button.closest('.view-switcher')) button.setAttribute('aria-current', active ? 'page' : 'false');
   });
-  element('search').disabled = ['configuration', 'live', 'guided', 'intent-studio', 'phase-studio', 'context-inspector', 'starters', 'companion', 'portfolio', 'team-hub', 'rollout', 'hooks', 'policies', 'security', 'error-reporting', 'repository'].includes(view)
+  element('search').disabled = ['workshop', 'performance', 'configuration', 'live', 'guided', 'intent-studio', 'phase-studio', 'context-inspector', 'starters', 'companion', 'portfolio', 'team-hub', 'rollout', 'hooks', 'policies', 'security', 'error-reporting', 'repository'].includes(view)
     || (view === 'knowledge' && state.knowledgeMode !== 'knowledge');
   element('search').closest('.global-search').hidden = view === 'companion';
   element('search').placeholder = view === 'knowledge' ? 'Search the Mind Palace…' : 'Search intents, domains, phases…';
@@ -5057,6 +5059,7 @@ const institute=createInstituteView({
 element('instituteOpen').addEventListener('click',()=>institute.open());
 const navigation=createDashboardNavigation({api,onSelect:setView,onManageLicence:()=>element('premiumSetup').click()});
 configureAutonomyDashboard({api,getItems:()=>state.items,openIntent:openItem,showView:setView});
+const working=setupWorkingModes(api,setView,()=>state.view);
 const preview = Promise.race([previewBoard(), new Promise(resolve => setTimeout(resolve, 500))]);
 Promise.all([navigation.refresh(), preview.then(loadBoard)]).then(() => {
   startPolling();

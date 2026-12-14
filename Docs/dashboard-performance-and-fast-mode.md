@@ -35,7 +35,30 @@ Fast mode still assembles current sources and checks mandatory evidence. The tok
 
 Watch the roof for snow. **Pause motion** freezes it with the scene. The Institute starts paused when your system requests reduced motion.
 
-## Workshop mode
+## Working from the dashboard
+
+Choose **Workshop** in the project header to start with Fast responses. Opening Workshop from the sidebar alone leaves the default alone. Full and Fast affect context preparation and delivery status. Override them with `--full` or `--fast` on those commands, or pass `fast: false` or `fast: true` through MCP. Individual cards can override the project preference.
+
+Each new card creates an ordinary intent in the workshop domain. Drag cards up, down or across. Focus the six dots and press an arrow key to reorder, or activate them to choose a destination. The board and saved notes live in the current local project under `.ewai-pipeline/working-modes.json`. Avoid sensitive information in prompts or responses. Each saved response can contribute to a later request.
+
+### Try a change
+
+Choose a trusted local project and the checkout you want the agent to edit. Install and sign into Codex or Claude Code. Start a fresh dashboard process with one of the following commands. An already running dashboard retains its startup environment.
+
+```sh
+EWAI_WORKSHOP_AGENT=codex ewai dashboard
+EWAI_WORKSHOP_AGENT=claude ewai dashboard
+```
+
+Choose **Try in Fast** and describe the change. Each explicit run sends the request, intent title, notes and selected previous result to that provider. It may use credits and edit files directly in this project. Keep a recoverable baseline and check the changes. An error or timeout can leave partial edits. Selecting an older response changes the context of the next request, leaving files as they are. The dashboard shows the agent’s response. Use your project’s normal preview to try the implementation.
+
+You can run an experiment before accepting the idea. Moving a card never runs an agent. Choose Accepted and **Move to Full** to retain the intent and save the selected iteration, notes, kept examples and questions in its Workshop evidence folder as `handoff.json`. Formal delivery follows the usual approval process. Shared projects and intents already in formal delivery cannot run experiments here.
+
+### Performance
+
+Open Performance to see waiting and accepted changes. Record effort in minutes, tokens and minor currency units. Unknown values stay visible. Cost per accepted change requires complete records in one currency. The status comparison estimates response tokens for one delivery in Full and Fast. It does not measure provider billing.
+
+## Workshop examples in the CLI
 
 Try a small idea with sample data. From a **local** EWAI project, run `ewai workshop session travel`. The first line gives you a disposable scratch folder. Anything you leave there is deleted when the session ends normally. Use synthetic data only. Supply one JSON object per line, or ask your coding assistant to do that for you. Never paste credentials. The assistant can translate “keep this”, “try another”, “park that” and “wrap up” into these operations.
 

@@ -1,4 +1,5 @@
 import { workshop, workshopSession } from './workshop.mjs';
+import {preferFast} from './working-modes.mjs';
 import { fastSession } from './fast-session.mjs';
 import { fastContext, fastStatus } from './performance.mjs';
 import {recordExperiment,readExperiment} from './experiments.mjs';
@@ -593,7 +594,7 @@ Commands:
   ewai workshop show ID [--project PATH]
   ewai workshop replay ID [--attempt NUMBER] [--project PATH]
   ewai workshop record ID --input FILE --yes [--project PATH]
-  ewai context prepare PROFILE --slug SLUG [--task TASK] [--phase PHASE] [--focus TEXT] [--budget TOKENS] [--previous DIGEST] [--fast] [--project PATH]
+  ewai context prepare PROFILE --slug SLUG [--task TASK] [--phase PHASE] [--focus TEXT] [--budget TOKENS] [--previous DIGEST] [--fast|--full] [--project PATH]
   ewai context benchmark [--samples COUNT]
   ewai design-system status|list|inspect|resolve|select [ID] [--project PATH]
   ewai design-system select ID --expected-digest DIGEST --approved-by NAME --yes [--project PATH]
@@ -677,7 +678,7 @@ Commands:
   ewai assurance status SLUG [--project PATH] [--json]
   ewai assurance run SLUG CHECK --yes [--project PATH] [--json]
   ewai delivery begin SLUG [--project PATH] [--tool HOST] [--ideate] [--existing-code] [--ui] [--mode normal|shelf|resume]
-  ewai delivery status SLUG [--fast] [--project PATH]
+  ewai delivery status SLUG [--fast|--full] [--project PATH]
   ewai delivery continue SLUG [--project PATH]
   ewai delivery resume SLUG [--project PATH] [--tool HOST]
   ewai delivery gate SLUG PHASE --input FILE [--project PATH]
@@ -1429,7 +1430,7 @@ export async function run(args) {
 
     if (command === 'context' && subcommand === 'prepare') {
       const allowedValues = new Set(['--project', '--slug', '--task', '--phase', '--focus', '--budget', '--previous']);
-      const allowedSwitches = new Set(['--json', '--fast']);
+      const allowedSwitches = new Set(['--json', '--fast','--full']);
       for (let index = 3; index < args.length; index += 1) {
         const argument = args[index];
         if (!argument.startsWith('--')) continue;
@@ -1439,7 +1440,7 @@ export async function run(args) {
       const profile = args[2] ?? '';
       const budgetValue = option(args, '--budget');
       const projectRoot = selectedProject(args);
-      const fast = has(args, '--fast');
+      const fast = !has(args,'--full') && (has(args,'--fast') || preferFast(projectRoot,option(args,'--slug')));
       const pack = await prepareProjectContextWithJev(projectRoot, {
         fast,
         profile,
@@ -2281,7 +2282,7 @@ export async function run(args) {
 
     if (command === 'delivery' && subcommand === 'status') {
       const state = readDeliveryState(selectedProject(args), args[2] ?? '');
-      if (has(args, '--fast')) console.log(JSON.stringify(fastStatus(state)));
+      if (!has(args,'--full') && (has(args,'--fast') || preferFast(selectedProject(args),args[2]))) console.log(JSON.stringify(fastStatus(state)));
       else print(state, json);
       return;
     }

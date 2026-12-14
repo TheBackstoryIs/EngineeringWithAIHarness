@@ -546,6 +546,18 @@ const server = createServer(async (request, response) => {
       }
       return json(response,405,{error:'Use GET or POST for provider settings.'});
     }
+    if(url.pathname==='/api/working-modes'){
+      if(request.method!=='POST'||request.headers.origin!=='http://'+host||request.headers['x-ewai-dashboard']!=='working-modes')
+        return json(response,403,{error:'Use the local dashboard.'});
+      if(request.headers['content-type']?.split(';')[0]!=='application/json')return json(response,415,{error:'Use JSON.'});
+      try{
+        const {workingModes}=await import('../working-modes.mjs');
+        return json(response,200,await workingModes(projectRoot,await readJson(request,16384)));
+      }catch(error){
+        const reason=error.message.startsWith('Project operation refused:')?error.code:'request-failed';
+        return json(response,409,{error:reason});
+      }
+    }
     if (request.method === 'GET' && url.pathname === '/api/dashboard/preferences') {
       return json(response,200,guarded(()=>readDashboardPreferences(projectRoot)));
     }

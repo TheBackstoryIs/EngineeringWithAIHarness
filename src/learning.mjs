@@ -72,10 +72,11 @@ function updateEffort(data,input) {
   data.entries.push(entry);
 }
 
-export function recordLearning(root,slug,input) {
+export function recordLearning(root,slug,input,expectedRun) {
   deliveryPaths(root,slug);
   return withIntentMutation(root,slug,{action:'record-validation',input:{learning:input}},()=>{
     const {state,dir,run}=workspace(root,slug);
+    if(expectedRun!==undefined&&expectedRun!==run)fail('stale-delivery');
     const save=(file,value,exclusive=false)=>{
       assertIntentMutation(root,state.intent.id);
       atomicRecord(root,file,{...value,digest:requestHash(value)},exclusive);
@@ -139,7 +140,7 @@ export function reviewCapacity(root,owner='',now=Date.now()) {
       const assigned=data.owner??null;
       if (owner && assigned!==owner) continue;
       const end=accepted?Date.parse(gate.approvedAt):now;
-      const row={slug,owner:assigned,acceptedBy:accepted?gate.approvedBy:null,
+      const row={slug,run,owner:assigned,acceptedBy:accepted?gate.approvedBy:null,
         waitMs:duration(gate.startedAt,end),elapsedMs:duration(state.startedAt,end),currency:data.currency??null};
       for (const key of measures) {
         const values=data.entries.map(entry=>entry[key]);
